@@ -1106,8 +1106,23 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
     }
 }
 
+/// 使われなくなったアカウントのローカルストア（ログアウトに失敗した等で残ったもの）を消す
+fn remove_stale_stores(dirs: &AppDirs, keep: Option<&str>) {
+    let Ok(entries) = std::fs::read_dir(dirs.data.join("stores")) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if name.starts_with("acct-") && Some(name.as_str()) != keep {
+            tracing::info!("使われていないローカルストアを削除します");
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
 async fn try_restore(inner: &Arc<Inner>) -> anyhow::Result<()> {
     let idx = AccountIndex::load(&inner.dirs);
+    remove_stale_stores(&inner.dirs, idx.last_account.as_deref());
     let Some(key) = idx.last_account else {
         inner.emit(CoreEvent::NeedsLogin);
         return Ok(());
@@ -1624,7 +1639,7 @@ pub(crate) async fn summarize(room: &Room) -> RoomSummary {
         LatestEventValue::None => (
             None,
             None,
-            room.recency_stamp().map(|r| u64::from(r)).unwrap_or(0),
+            room.recency_stamp().map(u64::from).unwrap_or(0),
             None,
         ),
     };

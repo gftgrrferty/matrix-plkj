@@ -6449,12 +6449,10 @@ dependencies = [
 name = "plkj-hotkeys"
 version = "0.1.0"
 dependencies = [
- "async-channel",
  "global-hotkey",
  "plkj-i18n",
  "serde",
  "thiserror 2.0.21",
- "tracing",
 ]
 
 [[package]]

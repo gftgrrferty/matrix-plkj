@@ -307,8 +307,8 @@ impl AppView {
                             .gap_2()
                             .text_color(gpui::white())
                             .child(div().text_sm().max_w(px(600.)).truncate().child(name.clone()))
-                            .child(crate::widgets::icon_button_colored("iv-save", Icon::Download, t!("保存", "Save"), &t, gpui::white().into()).on_click(cx.listener(move |this, _, _, cx| this.save_media(m2.clone(), n2.clone(), cx))))
-                            .child(crate::widgets::icon_button_colored("iv-close", Icon::Close, t!("閉じる", "Close"), &t, gpui::white().into()).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))),
+                            .child(crate::widgets::icon_button_colored("iv-save", Icon::Download, t!("保存", "Save"), &t, gpui::white()).on_click(cx.listener(move |this, _, _, cx| this.save_media(m2.clone(), n2.clone(), cx))))
+                            .child(crate::widgets::icon_button_colored("iv-close", Icon::Close, t!("閉じる", "Close"), &t, gpui::white()).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))),
                     )
                     .child(div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(image))
                     .into_any_element()
@@ -1500,7 +1500,7 @@ impl AppView {
                     .rounded_lg()
                     .shadow_lg()
                     .bg(if error { t.danger } else { t.surface })
-                    .text_color(if error { gpui::white().into() } else { t.text })
+                    .text_color(if error { gpui::white() } else { t.text })
                     .border_1()
                     .border_color(t.border)
                     .text_sm()
@@ -1512,11 +1512,7 @@ impl AppView {
                     .child(icon(
                         if error { Icon::Alert } else { Icon::Info },
                         px(16.),
-                        if error {
-                            gpui::white().into()
-                        } else {
-                            t.text_muted
-                        },
+                        if error { gpui::white() } else { t.text_muted },
                     ))
                     .child(text),
             );
@@ -1584,7 +1580,7 @@ fn round_action(
                 .items_center()
                 .justify_center()
                 .hover(|s| s.opacity(0.85))
-                .child(icon(i, px(26.), gpui::white().into())),
+                .child(icon(i, px(26.), gpui::white())),
         )
         .child(div().text_xs().child(label))
 }

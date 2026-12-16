@@ -2088,7 +2088,8 @@ fn spawn_frame_pump(
 /// 自分の映像のプレビュー
 fn spawn_local_preview(events: &Sender<CallEvent>, key: &str, track: &LocalVideoTrack) {
     let stream = NativeVideoStream::new(track.rtc_track());
-    let _ = spawn_frame_pump(events.clone(), key.to_string(), stream);
+    // ストリームが終わればタスクも終わるので、ハンドルは持たない
+    drop(spawn_frame_pump(events.clone(), key.to_string(), stream));
 }
 
 #[cfg(test)]

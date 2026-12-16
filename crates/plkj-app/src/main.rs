@@ -106,7 +106,7 @@ fn main() {
             cx.spawn(async move |cx| match open.await {
                 Ok(window) => {
                     tracing::info!("ウィンドウを開きました");
-                    let _ = cx.update(|cx| install_notification_handler(window, cx));
+                    cx.update(|cx| install_notification_handler(window, cx));
                 }
                 Err(e) => fatal(&tf!(
                     "ウィンドウを開けません: {e}",

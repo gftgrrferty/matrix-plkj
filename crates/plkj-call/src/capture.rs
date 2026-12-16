@@ -360,7 +360,12 @@ impl FrameConverter {
             return None;
         }
         self.rgba.resize(n * 4, 0);
-        for (src, dst) in rgb.chunks_exact(3).zip(self.rgba.chunks_exact_mut(4)) {
+        for (src, dst) in rgb
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(self.rgba.chunks_exact_mut(4))
+        {
             dst[0] = src[0];
             dst[1] = src[1];
             dst[2] = src[2];

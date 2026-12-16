@@ -363,7 +363,7 @@ impl AppView {
                                 this.call_cmd(CallCommand::Leave);
                                 cx.notify();
                             }))
-                            .child(icon(Icon::PhoneOff, px(24.), gpui::white().into())),
+                            .child(icon(Icon::PhoneOff, px(24.), gpui::white())),
                     ),
             )
             // 右下：スポットライト／グリッド
@@ -644,11 +644,7 @@ impl AppView {
                         d.child(icon(
                             if tile.muted { Icon::MicOff } else { Icon::Mic },
                             px(12.),
-                            if tile.muted {
-                                t.danger
-                            } else {
-                                gpui::white().into()
-                            },
+                            if tile.muted { t.danger } else { gpui::white() },
                         ))
                     })
                     .child(tile.name)
@@ -669,7 +665,7 @@ impl AppView {
                         .p_1()
                         .rounded_full()
                         .bg(t.warning)
-                        .child(icon(Icon::Hand, px(16.), gpui::white().into())),
+                        .child(icon(Icon::Hand, px(16.), gpui::white())),
                 )
             })
             .into_any_element()
@@ -774,7 +770,7 @@ fn call_top_button(
         })
         .hover(|s| s.bg(t.call_button))
         .tooltip(tooltip(label))
-        .child(icon(i, px(20.), gpui::white().into()))
+        .child(icon(i, px(20.), gpui::white()))
 }
 
 fn round_button(
@@ -792,21 +788,13 @@ fn round_button(
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .bg(if active {
-            gpui::white().into()
-        } else {
-            t.call_button
-        })
+        .bg(if active { gpui::white() } else { t.call_button })
         .hover(|s| s.opacity(0.85))
         .tooltip(tooltip(label))
         .child(icon(
             i,
             px(22.),
-            if active {
-                gpui::black().into()
-            } else {
-                gpui::white().into()
-            },
+            if active { gpui::black() } else { gpui::white() },
         ))
 }
 
@@ -840,7 +828,7 @@ fn split_button(
                 .hover(|s| s.bg(gpui::rgba(0xffffff22)))
                 .tooltip(tooltip(label))
                 .on_click(on_main)
-                .child(icon(i, px(22.), gpui::white().into())),
+                .child(icon(i, px(22.), gpui::white())),
         )
         .child(div().w(px(1.)).h(px(24.)).bg(gpui::rgba(0xffffff33)))
         .child(
@@ -856,6 +844,6 @@ fn split_button(
                 .hover(|s| s.bg(gpui::rgba(0xffffff22)))
                 .tooltip(tooltip(t!("デバイスを選択", "Select device")))
                 .on_click(on_menu)
-                .child(icon(Icon::ChevronDown, px(16.), gpui::white().into())),
+                .child(icon(Icon::ChevronDown, px(16.), gpui::white())),
         )
 }

@@ -1905,7 +1905,7 @@ fn render_body(
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .child(icon(Icon::Video, px(40.), gpui::white().into())),
+                                .child(icon(Icon::Video, px(40.), gpui::white())),
                         ),
                 )
                 .child(file_card(

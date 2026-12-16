@@ -11,5 +11,3 @@ plkj-i18n.workspace = true
 global-hotkey = { workspace = true }
 serde.workspace = true
 thiserror.workspace = true
-tracing.workspace = true
-async-channel.workspace = true

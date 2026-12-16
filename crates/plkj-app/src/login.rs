@@ -161,5 +161,5 @@ pub fn logo_mark(size: gpui::Pixels, t: &Theme) -> impl IntoElement + use<> {
         .flex()
         .items_center()
         .justify_center()
-        .child(icon(Icon::Logo, size * 0.78, gpui::black().into()))
+        .child(icon(Icon::Logo, size * 0.78, gpui::black()))
 }

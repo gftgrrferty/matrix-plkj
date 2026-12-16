@@ -117,12 +117,7 @@ pub fn button(
     let (bg, fg, hover, border) = match kind {
         ButtonKind::Primary => (t.accent, t.on_accent, t.accent_hover, t.accent),
         ButtonKind::Secondary => (t.surface, t.text, t.hover, t.border),
-        ButtonKind::Danger => (
-            t.danger,
-            gpui::white().into(),
-            t.danger.opacity(0.85),
-            t.danger,
-        ),
+        ButtonKind::Danger => (t.danger, gpui::white(), t.danger.opacity(0.85), t.danger),
         ButtonKind::Ghost => (
             gpui::transparent_black(),
             t.text,

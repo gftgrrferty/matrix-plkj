@@ -65,6 +65,7 @@ CC=clang-21 CXX=clang++-21 cargo build --release
 - Secret Service（GNOME Keyring または KWallet）。無い環境では起動時にエラーになります（平文保存はしません）
 - 画面共有: X11 ではそのまま、Wayland では xdg-desktop-portal（PipeWire）経由
 - 音声: PulseAudio または PipeWire（pipewire-pulse）
+- ファイルの選択・保存ダイアログ: xdg-desktop-portal（GNOME / KDE などのデスクトップ環境には通常入っています）
 
 ### macOS
 
@@ -103,6 +104,7 @@ PLKJ_LOG=info,plkj_call=debug ./target/release/plkj
 | Simplified Sliding Sync（MSC4186） | Synapse は標準で対応 |
 | 認証付きメディア | Matrix v1.11 以降の `/_matrix/client/v1/media/*` |
 | パスワードログイン | SSO・新規登録は未対応 |
+| ユーザー検索 | ユーザーディレクトリ（`/_matrix/client/v3/user_directory/search`）。Synapse の既定では「同じ部屋にいる人」と公開部屋のメンバーしか見つかりません。サーバー上の全員を探せるようにするには `user_directory: { search_all_users: true }` を設定します。見つからない相手も `@user:example.com` を直接入れれば招待・DM できます |
 
 ### 通話（MatrixRTC）
 
@@ -157,6 +159,8 @@ LiveKit と lk-jwt-service の構築手順は Element Call の [self_hosting.md]
 2. 新しいアカウントなら、表示されるリカバリーキーを控えます（アプリには保存されません）
 3. 既存のアカウントなら、他のデバイスで絵文字を見比べて認証するか、リカバリーキーを入力します
 4. 部屋の右上の電話ボタンで通話を開始します。誰かが通話中の部屋には「通話に参加（n人）」が出ます
+   - DM で通話を始めると相手を 30 秒間呼び出します。相手が拒否するか応答が無ければ自動で切れます
+5. 表示言語は 設定 → アカウント → 言語 で日本語と英語を切り替えられます（すぐに反映されます）
 
 主なショートカット:
 
@@ -201,7 +205,7 @@ LiveKit と lk-jwt-service の構築手順は Element Call の [self_hosting.md]
 
 - **Wayland**: グローバルキーバインドは X11 のホットキー登録を使うため、Wayland ネイティブのアプリには届きません（XWayland で動くアプリが前面のときは効きます）
 - **画面共有（Wayland）**: OS の選択ダイアログが出るため、アプリ内の画面一覧は空になることがあります
-- **表示言語**: 現在は日本語のみです
+- **表示言語**: 日本語と英語のみです
 - 未対応: ウィジェット、スレッド、投票、旧来の 1:1 通話、複数アカウント、SSO、新規登録、録画、ボイスメッセージ、ステッカー送信、公開部屋の検索、全文検索
 - 入れないもの: Labs、位置情報の共有
 

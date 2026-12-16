@@ -464,7 +464,7 @@ impl TextInput {
         let idx = self.index_for_mouse_position(event.position);
         if event.click_count >= 2 {
             // ダブルクリックで単語選択
-            let start = self.previous_word(idx.min(self.content.len()).max(0) + 0);
+            let start = self.previous_word(idx.min(self.content.len()));
             let end = self.next_word(idx);
             self.selected_range = start.min(idx)..end.max(idx);
             self.selection_reversed = false;
