@@ -31,6 +31,10 @@ pub(crate) async fn emit_status(inner: &Arc<Inner>, client: &Client) {
         _ => false,
     };
     let cs = enc.cross_signing_status().await;
+    let has_identity = match client.user_id() {
+        Some(u) => enc.get_user_identity(u).await.ok().flatten().is_some(),
+        None => false,
+    };
     let recovery = match enc.recovery().state() {
         RecoveryState::Unknown => RecoveryStatus::Unknown,
         RecoveryState::Enabled => RecoveryStatus::Enabled,
@@ -49,6 +53,7 @@ pub(crate) async fn emit_status(inner: &Arc<Inner>, client: &Client) {
     inner.emit(CoreEvent::Encryption(EncryptionStatus {
         device_verified,
         cross_signing_ready: cs.map(|c| c.has_master && c.has_self_signing && c.has_user_signing).unwrap_or(false),
+        has_identity,
         recovery,
         backup,
     }));

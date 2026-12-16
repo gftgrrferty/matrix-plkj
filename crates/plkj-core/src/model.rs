@@ -222,6 +222,8 @@ pub enum BackupStatus {
 pub struct EncryptionStatus {
     pub device_verified: bool,
     pub cross_signing_ready: bool,
+    /// サーバー上にこのアカウントのクロス署名アイデンティティがあるか
+    pub has_identity: bool,
     pub recovery: RecoveryStatus,
     pub backup: BackupStatus,
 }
@@ -258,4 +260,11 @@ pub enum SyncStatus {
     Running,
     Offline,
     Error,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UserSearchResult {
+    pub user_id: UserId,
+    pub display_name: Option<String>,
+    pub avatar: Option<MediaRef>,
 }

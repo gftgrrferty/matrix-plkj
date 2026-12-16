@@ -80,7 +80,7 @@ impl<T> fmt::Display for Redacted<T> {
 
 /// tracing のフィルタ既定値。matrix-sdk の詳細ログはイベント本文や鍵に近い情報を含みうるため
 /// `warn` 以上に抑える。
-pub const DEFAULT_LOG_FILTER: &str = "warn,plkj=info,plkj_core=info,plkj_call=info,matrix_sdk=warn,matrix_sdk_crypto=warn,matrix_sdk_ui=warn,livekit=warn,libwebrtc=warn";
+pub const DEFAULT_LOG_FILTER: &str = "warn,plkj=info,plkj_core=info,plkj_call=info,matrix_sdk=warn,matrix_sdk::http_client=off,matrix_sdk_crypto=warn,matrix_sdk_ui=warn,livekit=warn,libwebrtc=warn";
 
 #[cfg(test)]
 mod tests {

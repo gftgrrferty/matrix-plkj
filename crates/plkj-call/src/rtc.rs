@@ -172,10 +172,27 @@ impl RtcMember {
     }
 }
 
+/// lk-jwt-service の新しい get_token が使う LiveKit identity: SHA-256(JSON["user", "member"]) の base64（パディングなし）
 pub fn hashed_identity(user_id: &str, member_id: &str) -> String {
     let json = serde_json::to_string(&[user_id, member_id]).unwrap_or_default();
     let hash = Sha256::digest(json.as_bytes());
     base64::engine::general_purpose::STANDARD_NO_PAD.encode(hash)
+}
+
+/// lk-jwt-service の旧 /get_token が使う LiveKit identity: SHA-256(JSON["user", "device", "member"])
+pub fn legacy_hashed_identity(user_id: &str, device_id: &str, member_id: &str) -> String {
+    let json = serde_json::to_string(&[user_id, device_id, member_id]).unwrap_or_default();
+    let hash = Sha256::digest(json.as_bytes());
+    base64::engine::general_purpose::STANDARD_NO_PAD.encode(hash)
+}
+
+/// LiveKit の JWT から identity（sub）を読む。署名は検証しない（SFU が検証する）。
+pub fn jwt_identity(jwt: &str) -> Option<String> {
+    use base64::Engine;
+    let payload = jwt.split('.').nth(1)?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
+    let v: Value = serde_json::from_slice(&bytes).ok()?;
+    v.get("sub").and_then(|s| s.as_str()).map(str::to_string)
 }
 
 /// 部屋の現在の通話参加者を state から読む（期限切れ・空イベントは除外）
@@ -385,5 +402,16 @@ mod tests {
         assert_eq!(a, hashed_identity("@a:b", "@a:b:DEV"));
         assert_eq!(a.len(), 43);
         assert!(!a.contains('='));
+        let l = legacy_hashed_identity("@a:b", "DEV", "@a:b:DEV");
+        assert_ne!(a, l);
+        assert_eq!(l.len(), 43);
+    }
+
+    #[test]
+    fn jwt_sub() {
+        use base64::Engine;
+        let p = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"sub":"abc","video":{}}"#);
+        assert_eq!(jwt_identity(&format!("h.{p}.s")).as_deref(), Some("abc"));
+        assert_eq!(jwt_identity("bad"), None);
     }
 }

@@ -18,7 +18,7 @@ matrix-sdk-ui = { version = "0.20", default-features = false }
 matrix-sdk-base = { version = "0.20", default-features = false, features = ["e2e-encryption"] }
 livekit = { version = "0.13", default-features = false, features = ["native", "rustls-tls-native-roots"] }
 gpui = "0.3"
-gpui_platform = "0.3"
+gpui_platform = { version = "0.3", features = ["x11", "wayland"] }
 keyring = "4.2"
 global-hotkey = "0.11"
 ammonia = "4.2"
@@ -48,3 +48,10 @@ imbl = "7"
 regex = "1"
 nokhwa = { version = "0.10", features = ["input-native"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+
+# デバッグビルドの容量を抑える（依存クレートはデバッグ情報なし）
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false

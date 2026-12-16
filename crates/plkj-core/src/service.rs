@@ -62,12 +62,18 @@ pub enum Command {
     TryRestore,
     Login { homeserver: String, username: String, password: Zeroizing<String> },
     Logout,
+    /// ログアウトしても安全か（リカバリー未設定かつ最後のデバイスでないか）を調べる
+    CheckLogout,
 
     OpenRoom(RoomId),
     CloseRoom(RoomId),
     SendMessage { room_id: RoomId, body: String, reply_to: Option<EventId> },
     EditMessage { room_id: RoomId, item_id: String, event_id: Option<EventId>, body: String },
     Redact { room_id: RoomId, item_id: String, event_id: Option<EventId> },
+    /// 送信失敗したローカルエコーを再送する
+    RetrySend { room_id: RoomId, item_id: String },
+    /// 送信失敗（または送信待ち）のローカルエコーを破棄する
+    DiscardSend { room_id: RoomId, item_id: String },
     ToggleReaction { room_id: RoomId, item_id: String, event_id: Option<EventId>, key: String },
     PaginateBack { room_id: RoomId },
     Typing { room_id: RoomId, typing: bool },
@@ -80,6 +86,8 @@ pub enum Command {
 
     CreateRoom { name: String, topic: Option<String>, encrypted: bool },
     CreateDm { user_id: UserId },
+    /// ユーザーディレクトリ検索（招待・DM作成用）
+    SearchUsers(String),
     JoinRoom(String),
     LeaveRoom(RoomId),
     AcceptInvite(RoomId),
@@ -142,6 +150,9 @@ pub enum CoreEvent {
     Info(String),
     Error(String),
     JoinedRoom(RoomId),
+    UserSearch { term: String, results: Vec<UserSearchResult> },
+    /// `CheckLogout` の結果。risky=true なら過去の暗号化メッセージが読めなくなる
+    LogoutCheck { risky: bool },
 }
 
 /// リカバリーキーの表示用ラッパー（Debugで中身を出さない）
@@ -291,6 +302,48 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
             }
             AccountIndex::default().save(&inner.dirs);
             inner.emit(CoreEvent::LoggedOut);
+            Ok(())
+        }
+        Command::CheckLogout => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let recovery_ok = matches!(client.encryption().recovery().state(), matrix_sdk::encryption::recovery::RecoveryState::Enabled);
+            let devices = client.devices().await.map(|r| r.devices.len()).unwrap_or(2);
+            inner.emit(CoreEvent::LogoutCheck { risky: !recovery_ok && devices <= 1 });
+            Ok(())
+        }
+        Command::RetrySend { room_id, item_id } => {
+            let tl = timeline(inner, &room_id).await?;
+            let id = TimelineEventItemId::TransactionId(item_id.into());
+            if !tl.retry_send(&id, matrix_sdk_ui::timeline::SendTarget::Event).await? {
+                inner.emit(CoreEvent::Info("再送するメッセージはありません".into()));
+            }
+            Ok(())
+        }
+        Command::DiscardSend { room_id, item_id } => {
+            let tl = timeline(inner, &room_id).await?;
+            let id = TimelineEventItemId::TransactionId(item_id.into());
+            tl.abort_send(&id, matrix_sdk_ui::timeline::SendTarget::Event).await?;
+            Ok(())
+        }
+        Command::SearchUsers(term) => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let mut results: Vec<UserSearchResult> = Vec::new();
+            if let Ok(resp) = client.search_users(&term, 20).await {
+                for u in resp.results {
+                    results.push(UserSearchResult {
+                        user_id: u.user_id.to_string(),
+                        display_name: u.display_name,
+                        avatar: u.avatar_url.as_ref().map(|m| media_ref_from_mxc(m)),
+                    });
+                }
+            }
+            // ディレクトリに出ない相手でも、完全なユーザーIDなら候補に入れる
+            if let Some(uid) = parse_user(term.trim())
+                && !results.iter().any(|r| r.user_id == uid.as_str())
+            {
+                results.insert(0, UserSearchResult { user_id: uid.to_string(), display_name: None, avatar: None });
+            }
+            inner.emit(CoreEvent::UserSearch { term, results });
             Ok(())
         }
         Command::OpenRoom(room_id) => open_timeline(inner, room_id).await,

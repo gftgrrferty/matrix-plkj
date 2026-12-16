@@ -383,6 +383,8 @@ struct ActiveCall {
     /// 参加イベント event_id → user_id:device_id
     membership_ids: HashMap<String, String>,
     last_members_poll: Instant,
+    /// SFU から受け取った JWT の sub（自分の LiveKit identity）
+    jwt_sub: Option<String>,
 }
 
 struct Engine {
@@ -674,13 +676,15 @@ impl Engine {
             hands: HashMap::new(),
             membership_ids: HashMap::new(),
             last_members_poll: Instant::now(),
+            jwt_sub: None,
         };
 
         // 自分の SFU に接続して発信
         let grant = rtc::fetch_grant(&self.client, &room, &own_transport).await?;
         let conn = self.connect(&own_transport.key(), &grant, &call.key_provider, true).await?;
         // 自分の鍵を自分の identity（候補すべて）に設定
-        for id in own_identities(&user_id, &device_id) {
+        call.jwt_sub = rtc::jwt_identity(&grant.jwt);
+        for id in own_identities(&user_id, &device_id, call.jwt_sub.clone()) {
             call.key_provider.set_key(&ParticipantIdentity(id), call.outbound.key.index, call.outbound.key.key.to_vec());
         }
         if let Some(mic) = &call.mic {
@@ -836,7 +840,7 @@ impl Engine {
             && Instant::now() >= *at
         {
             if let (Some(u), Some(d)) = (self.client.user_id(), self.client.device_id()) {
-                for id in own_identities(u.as_str(), d.as_str()) {
+                for id in own_identities(u.as_str(), d.as_str(), call.jwt_sub.clone()) {
                     call.key_provider.set_key(&ParticipantIdentity(id), *idx, key.clone());
                 }
             }
@@ -1266,7 +1270,7 @@ impl Engine {
         };
         let me = self.client.user_id().map(|u| u.to_string()).unwrap_or_default();
         let dev = self.client.device_id().map(|d| d.to_string()).unwrap_or_default();
-        let own_ids = own_identities(&me, &dev);
+        let own_ids = own_identities(&me, &dev, call.jwt_sub.clone());
         let mut out = vec![ParticipantView {
             user_id: me.clone(),
             device_id: dev.clone(),
@@ -1313,16 +1317,29 @@ fn publish_conn(call: &ActiveCall) -> Option<&Connection> {
     call.connections.get(&call.own_transport.key()).filter(|c| c.publishing)
 }
 
-/// 自分の LiveKit identity の候補（旧方式・新方式）
-fn own_identities(user_id: &str, device_id: &str) -> Vec<String> {
+/// LiveKit identity の候補。SFU 側の実装（新 get_token / 旧 get_token / さらに古い実装）で算出方法が違うので全部に鍵を設定する。
+fn identity_candidates(user_id: &str, device_id: &str, member_id: &str) -> Vec<String> {
+    vec![
+        rtc::hashed_identity(user_id, member_id),
+        rtc::legacy_hashed_identity(user_id, device_id, member_id),
+        format!("{user_id}:{device_id}"),
+    ]
+}
+
+/// 自分の LiveKit identity の候補（JWT の sub が読めればそれも）
+fn own_identities(user_id: &str, device_id: &str, jwt_sub: Option<String>) -> Vec<String> {
     let member_id = format!("{user_id}:{device_id}");
-    vec![member_id.clone(), rtc::hashed_identity(user_id, &member_id)]
+    let mut ids = identity_candidates(user_id, device_id, &member_id);
+    if let Some(sub) = jwt_sub
+        && !ids.contains(&sub)
+    {
+        ids.insert(0, sub);
+    }
+    ids
 }
 
 fn apply_remote_key(kp: &KeyProvider, k: &ReceivedKey) {
-    let legacy = format!("{}:{}", k.sender, k.device_id);
-    let hashed = rtc::hashed_identity(&k.sender, &k.member_id);
-    for id in [legacy, hashed] {
+    for id in identity_candidates(&k.sender, &k.device_id, &k.member_id) {
         kp.set_key(&ParticipantIdentity(id), k.index, k.key.clone());
     }
 }
@@ -1377,8 +1394,12 @@ mod tests {
 
     #[test]
     fn own_identity_candidates() {
-        let ids = own_identities("@a:b", "DEV");
-        assert_eq!(ids[0], "@a:b:DEV");
-        assert_eq!(ids[1], rtc::hashed_identity("@a:b", "@a:b:DEV"));
+        let ids = own_identities("@a:b", "DEV", None);
+        assert_eq!(ids[0], rtc::hashed_identity("@a:b", "@a:b:DEV"));
+        assert_eq!(ids[1], rtc::legacy_hashed_identity("@a:b", "DEV", "@a:b:DEV"));
+        assert_eq!(ids[2], "@a:b:DEV");
+        let ids = own_identities("@a:b", "DEV", Some("SUB".into()));
+        assert_eq!(ids[0], "SUB");
+        assert_eq!(ids.len(), 4);
     }
 }
