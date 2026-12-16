@@ -714,11 +714,30 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
                 )),
                 None => MediaFormat::File,
             };
-            match client
+            let mut result = client
                 .media()
-                .get_media_content(&MediaRequestParameters { source, format }, true)
-                .await
-            {
+                .get_media_content(
+                    &MediaRequestParameters {
+                        source: source.clone(),
+                        format,
+                    },
+                    true,
+                )
+                .await;
+            // サムネイルを作れないサーバー・メディアもあるので、そのときは元のファイルを取りに行く
+            if result.is_err() && thumbnail.is_some() {
+                result = client
+                    .media()
+                    .get_media_content(
+                        &MediaRequestParameters {
+                            source,
+                            format: MediaFormat::File,
+                        },
+                        true,
+                    )
+                    .await;
+            }
+            match result {
                 Ok(bytes) => inner.emit(CoreEvent::Media {
                     media,
                     thumbnail,
