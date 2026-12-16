@@ -289,7 +289,8 @@ pub async fn fetch_grant(client: &Client, room: &Room, transport: &LivekitTransp
         let mut body = json!({
             "url": sfu_url,
             "room_id": room.room_id().as_str(),
-            "slot_id": "m.call#ROOM",
+            // 安定版エンドポイントには安定版のスロット ID（サーバー側で旧形式と同一視される）
+            "slot_id": "m.call#room",
             "member_id": member_id,
         });
         if let Some(s) = &transport.server_name {
