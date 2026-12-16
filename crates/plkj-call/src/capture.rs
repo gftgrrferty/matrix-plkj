@@ -74,8 +74,64 @@ fn source_type(is_window: bool) -> DesktopCaptureSourceType {
     DesktopCaptureSourceType::Screen
 }
 
+/// X11 のエラーでプロセスが落ちないようにする。
+///
+/// Xlib の既定のエラーハンドラーは、エラーを1つ受け取るだけでプロセスを終了させる。
+/// libwebrtc はウィンドウ一覧の取得中などに、ウィンドウマネージャーの状態によっては
+/// 無効な Atom で問い合わせることがあり、そのままだとアプリごと終了してしまう。
+/// libwebrtc は libX11 を dlopen で読み込むので、同じ共有ライブラリを開いて
+/// 「記録して続行する」ハンドラーを設定する（libwebrtc 自身の一時的なハンドラーはそのまま優先される）。
+#[cfg(target_os = "linux")]
+fn install_x11_error_handler() {
+    use std::ffi::{c_int, c_void};
+    use std::sync::Once;
+
+    #[repr(C)]
+    struct XErrorEvent {
+        kind: c_int,
+        display: *mut c_void,
+        resourceid: std::ffi::c_ulong,
+        serial: std::ffi::c_ulong,
+        error_code: u8,
+        request_code: u8,
+        minor_code: u8,
+    }
+
+    unsafe extern "C" fn on_error(_display: *mut c_void, ev: *mut XErrorEvent) -> c_int {
+        if let Some(ev) = unsafe { ev.as_ref() } {
+            tracing::warn!("X11 エラーを無視しました (code={}, request={})", ev.error_code, ev.request_code);
+        }
+        0
+    }
+
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        if std::env::var_os("DISPLAY").is_none() {
+            return;
+        }
+        // SAFETY: libX11 の公開 API を、宣言どおりの型で呼び出すだけ。ハンドルは閉じずに保持する。
+        unsafe {
+            let lib = libc::dlopen(c"libX11.so.6".as_ptr(), libc::RTLD_NOW | libc::RTLD_GLOBAL);
+            if lib.is_null() {
+                return;
+            }
+            let sym = libc::dlsym(lib, c"XSetErrorHandler".as_ptr());
+            if sym.is_null() {
+                return;
+            }
+            type Handler = unsafe extern "C" fn(*mut c_void, *mut XErrorEvent) -> c_int;
+            let set: unsafe extern "C" fn(Option<Handler>) -> Option<Handler> = std::mem::transmute(sym);
+            set(Some(on_error));
+        }
+    });
+}
+
+#[cfg(not(target_os = "linux"))]
+fn install_x11_error_handler() {}
+
 /// 画面・ウィンドウの一覧（Wayland では OS 側で選ぶため空になることがある）
 pub fn list_screen_sources() -> Vec<ScreenSource> {
+    install_x11_error_handler();
     let mut out = Vec::new();
     for is_window in [false, true] {
         let Some(cap) = DesktopCapturer::new(DesktopCapturerOptions::new(source_type(is_window))) else {
@@ -100,6 +156,7 @@ pub fn start_screen_capture(
     video: NativeVideoSource,
     on_end: impl FnOnce(Option<String>) + Send + 'static,
 ) -> CaptureThread {
+    install_x11_error_handler();
     let stop = Arc::new(AtomicBool::new(false));
     let stop2 = stop.clone();
     let handle = std::thread::Builder::new()

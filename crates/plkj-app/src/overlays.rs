@@ -1,6 +1,6 @@
 //! モーダル・ポップアップメニュー・トースト。
 
-use gpui::{AnyElement, ClipboardItem, Context, FontWeight, ImageSource, IntoElement, MouseButton, ObjectFit, SharedString, Window, anchored, deferred, div, img, prelude::*, px};
+use gpui::{AnyElement, ClipboardItem, Context, FontWeight, ImageSource, IntoElement, MouseButton, ObjectFit, SharedString, Window, Anchor, anchored, deferred, div, img, point, prelude::*, px};
 use plkj_call::{CallCommand, REACTIONS};
 use plkj_core::{Command, model::*, settings::RoomNotifyMode};
 
@@ -588,7 +588,17 @@ impl AppView {
                 cx.notify();
             }))
             .child(deferred(
-                anchored().position(m.position).snap_to_window_with_margin(px(8.)).child(
+                {
+                    // 通話バーのメニューはボタンを隠さないよう上向きに開く
+                    let upward = matches!(m.kind, MenuKind::CallMic | MenuKind::CallCamera | MenuKind::CallReactions | MenuKind::CallMore);
+                    let a = anchored().snap_to_window_with_margin(px(8.));
+                    if upward {
+                        a.anchor(Anchor::BottomLeft).position(point(m.position.x, m.position.y - px(30.)))
+                    } else {
+                        a.position(m.position)
+                    }
+                }
+                .child(
                     div()
                         .id("menu")
                         .occlude()

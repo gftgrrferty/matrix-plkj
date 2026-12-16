@@ -94,7 +94,8 @@ pub async fn discover_transports(client: &Client) -> Vec<LivekitTransport> {
             && resp.status().is_success()
             && let Ok(v) = resp.json::<Value>().await
         {
-            let list = parse_transport_list(v.get("rtc_transports"));
+            // 安定版は `transports`、MSC4143 の不安定版は `rtc_transports`
+            let list = parse_transport_list(v.get("transports").or_else(|| v.get("rtc_transports")));
             if !list.is_empty() {
                 return list;
             }
@@ -168,6 +169,7 @@ impl RtcMember {
     pub fn backend_identities(&self) -> Vec<String> {
         let mut ids = vec![format!("{}:{}", self.user_id, self.device_id)];
         ids.push(hashed_identity(&self.user_id, &self.member_id));
+        ids.push(legacy_hashed_identity(&self.user_id, &self.device_id, &self.member_id));
         ids
     }
 }

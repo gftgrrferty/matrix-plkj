@@ -385,6 +385,8 @@ struct ActiveCall {
     last_members_poll: Instant,
     /// SFU から受け取った JWT の sub（自分の LiveKit identity）
     jwt_sub: Option<String>,
+    /// 送信の暗号化に使っている鍵インデックス
+    active_key_index: i32,
 }
 
 struct Engine {
@@ -447,6 +449,7 @@ impl Engine {
                     }
                     Err(e) => {
                         let msg = e.to_string();
+                        tracing::warn!("通話に参加できませんでした: {msg}");
                         self.leave(Some(msg)).await;
                     }
                 }
@@ -677,7 +680,9 @@ impl Engine {
             membership_ids: HashMap::new(),
             last_members_poll: Instant::now(),
             jwt_sub: None,
+            active_key_index: 0,
         };
+        call.active_key_index = call.outbound.key.index;
 
         // 自分の SFU に接続して発信
         let grant = rtc::fetch_grant(&self.client, &room, &own_transport).await?;
@@ -808,6 +813,8 @@ impl Engine {
         self.local.ptt_pressed = false;
         self.emit_local();
         self.emit(CallEvent::Participants(Vec::new()));
+        // 自分が抜けた後の人数（同期を待たずに部屋一覧・参加ボタンへ反映する）
+        self.emit(CallEvent::RoomCallMembers { room_id: room_id.clone(), count: call.members.len() });
         self.emit(CallEvent::Phase { room_id: Some(room_id), phase: CallPhase::Ended(error) });
     }
 
@@ -844,8 +851,10 @@ impl Engine {
                     call.key_provider.set_key(&ParticipantIdentity(id), *idx, key.clone());
                 }
             }
+            call.active_key_index = *idx;
             call.pending_rollout = None;
         }
+        sync_local_key_index(call);
         if call.last_members_poll.elapsed() >= Duration::from_secs(3) {
             self.refresh_members().await;
         }
@@ -888,6 +897,8 @@ impl Engine {
         let targets: Vec<(String, String)> = if rotate {
             let next = (call.outbound.key.index + 1).rem_euclid(KEY_RING_SIZE);
             call.outbound = OutboundKey { key: MediaKey::generate(next), created: Instant::now(), shared_with: Vec::new() };
+            // 送る相手がいなくても新しい鍵へ切り替える（後から来た人はこの鍵だけを受け取る）
+            call.pending_rollout = Some((Instant::now() + USE_KEY_DELAY, call.outbound.key.index, call.outbound.key.key.to_vec()));
             current.iter().map(|m| (m.user_id.clone(), m.device_id.clone())).collect()
         } else {
             joined.iter().map(|m| (m.user_id.clone(), m.device_id.clone())).collect()
@@ -921,9 +932,6 @@ impl Engine {
         for (u, d) in targets {
             let ts = current.iter().find(|m| m.user_id == u && m.device_id == d).map(|m| m.created_ts).unwrap_or(0);
             call.outbound.shared_with.push(SharedWith { user_id: u, device_id: d, created_ts: ts });
-        }
-        if rotate {
-            call.pending_rollout = Some((Instant::now() + USE_KEY_DELAY, call.outbound.key.index, call.outbound.key.key.to_vec()));
         }
     }
 
@@ -1301,7 +1309,11 @@ impl Engine {
                 user_id: m.user_id.clone(),
                 device_id: m.device_id.clone(),
                 is_local: false,
-                connected: has(&call.connected),
+                // 接続前から部屋にいた参加者は ParticipantConnected が来ないので、部屋の参加者一覧も見る
+                connected: has(&call.connected)
+                    || call.connections.values().any(|c| {
+                        ids.iter().any(|i| c.room.remote_participants().contains_key(&ParticipantIdentity(i.clone())))
+                    }),
                 speaking: has(&call.speaking),
                 audio_muted: mic_muted || !has_audio,
                 camera: video_for(TrackSource::Camera).filter(|_| !ids.iter().any(|i| call.muted.contains(&format!("{i}|{:?}", TrackSource::Camera)))),
@@ -1336,6 +1348,22 @@ fn own_identities(user_id: &str, device_id: &str, jwt_sub: Option<String>) -> Ve
         ids.insert(0, sub);
     }
     ids
+}
+
+/// 自分の送信トラックの暗号化に使う鍵インデックスを合わせる。
+///
+/// `KeyProvider::set_key` は鍵を置くだけで、送信側の FrameCryptor は自分の鍵インデックスを
+/// 持ち続ける。鍵を入れ替えたら（後から公開したトラックも含めて）明示的に切り替える。
+/// 受信側はフレームに書かれたインデックスで復号するので、切り替えは送信側だけでよい。
+fn sync_local_key_index(call: &ActiveCall) {
+    for conn in call.connections.values().filter(|c| c.publishing) {
+        let local = conn.room.local_participant().identity();
+        for ((identity, _), cryptor) in conn.room.e2ee_manager().frame_cryptors() {
+            if identity == local && cryptor.key_index() != call.active_key_index {
+                cryptor.set_key_index(call.active_key_index);
+            }
+        }
+    }
 }
 
 fn apply_remote_key(kp: &KeyProvider, k: &ReceivedKey) {

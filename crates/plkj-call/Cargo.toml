@@ -24,3 +24,6 @@ reqwest.workspace = true
 nokhwa.workspace = true
 matrix-sdk-base.workspace = true
 sha2 = "0.10"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
