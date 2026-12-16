@@ -5,13 +5,10 @@
 //! - プッシュトゥトーク/プッシュトゥミュートも「登録した1キー」の押下/解放イベントだけを見る。
 //!   キー入力の記録・保存・送信はしない。全キー入力の監視（キーロガー的なフック）は行わない。
 
-use plkj_i18n::{t};
+use plkj_i18n::t;
 use std::{collections::BTreeMap, str::FromStr};
 
-use global_hotkey::{
-    GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState,
-    hotkey::HotKey,
-};
+use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState, hotkey::HotKey};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -59,7 +56,10 @@ impl HotkeyAction {
     pub fn label_ja(self) -> &'static str {
         match self {
             HotkeyAction::ToggleMute => t!("マイクミュート切り替え", "Toggle microphone mute"),
-            HotkeyAction::ToggleDeafen => t!("スピーカーミュート（deafen）切り替え", "Toggle speaker mute (deafen)"),
+            HotkeyAction::ToggleDeafen => t!(
+                "スピーカーミュート（deafen）切り替え",
+                "Toggle speaker mute (deafen)"
+            ),
             HotkeyAction::PushToTalk => t!("プッシュトゥトーク", "Push to talk"),
             HotkeyAction::PushToMute => t!("プッシュトゥミュート", "Push to mute"),
             HotkeyAction::ToggleCamera => t!("カメラ切り替え", "Toggle camera"),
@@ -150,7 +150,9 @@ pub fn resolve_bindings(
 }
 
 /// 競合検出だけ行う（設定画面で使用）
-pub fn find_conflicts(configured: &BTreeMap<String, Option<String>>) -> Vec<(HotkeyAction, HotkeyAction)> {
+pub fn find_conflicts(
+    configured: &BTreeMap<String, Option<String>>,
+) -> Vec<(HotkeyAction, HotkeyAction)> {
     let mut seen: Vec<(HotkeyAction, u32)> = Vec::new();
     let mut conflicts = Vec::new();
     for action in HotkeyAction::ALL {
@@ -183,8 +185,12 @@ pub struct Hotkeys {
 
 impl Hotkeys {
     pub fn new() -> Result<Self, HotkeyError> {
-        let manager = GlobalHotKeyManager::new().map_err(|e| HotkeyError::Unsupported(e.to_string()))?;
-        Ok(Self { manager, registered: BTreeMap::new() })
+        let manager =
+            GlobalHotKeyManager::new().map_err(|e| HotkeyError::Unsupported(e.to_string()))?;
+        Ok(Self {
+            manager,
+            registered: BTreeMap::new(),
+        })
     }
 
     /// 割り当てを反映する。失敗したものはエラー一覧で返す（他は登録される）。
@@ -233,7 +239,10 @@ impl Hotkeys {
         if !action.is_hold() && !pressed {
             return None;
         }
-        Some(HotkeyEvent { action: *action, pressed })
+        Some(HotkeyEvent {
+            action: *action,
+            pressed,
+        })
     }
 }
 
@@ -251,7 +260,10 @@ mod tests {
     fn parses_and_normalizes() {
         assert!(parse("ctrl+shift+m").is_ok());
         assert!(parse("Ctrl+Shift+KeyM").is_ok());
-        assert_eq!(parse("ctrl+shift+m").unwrap().id(), parse("shift+control+KeyM").unwrap().id());
+        assert_eq!(
+            parse("ctrl+shift+m").unwrap().id(),
+            parse("shift+control+KeyM").unwrap().id()
+        );
         assert!(parse("ctrl+nonsense").is_err());
     }
 
@@ -267,9 +279,18 @@ mod tests {
     #[test]
     fn detects_conflicts_and_unbind() {
         let mut map = BTreeMap::new();
-        map.insert("toggle_camera".to_string(), Some("ctrl+shift+m".to_string()));
-        assert!(matches!(resolve_bindings(&map), Err(HotkeyError::Conflict(_, _))));
-        assert_eq!(find_conflicts(&map), vec![(HotkeyAction::ToggleMute, HotkeyAction::ToggleCamera)]);
+        map.insert(
+            "toggle_camera".to_string(),
+            Some("ctrl+shift+m".to_string()),
+        );
+        assert!(matches!(
+            resolve_bindings(&map),
+            Err(HotkeyError::Conflict(_, _))
+        ));
+        assert_eq!(
+            find_conflicts(&map),
+            vec![(HotkeyAction::ToggleMute, HotkeyAction::ToggleCamera)]
+        );
         // 解除すれば競合しない
         map.insert("toggle_mute".to_string(), None);
         let b = resolve_bindings(&map).unwrap();

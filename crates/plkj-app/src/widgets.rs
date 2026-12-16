@@ -1,30 +1,53 @@
 //! 共通の小さな部品（アイコン、ボタン、アバター、トグルなど）。
 
-use plkj_i18n::{t};
+use plkj_i18n::t;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, AnyView, App, Div, ElementId, Hsla, ImageSource, IntoElement, ObjectFit, ParentElement, Pixels, RenderImage,
-    SharedString, Stateful, Styled, Window, div, img, prelude::*, px, svg,
+    AnyElement, AnyView, App, Div, ElementId, Hsla, ImageSource, IntoElement, ObjectFit,
+    ParentElement, Pixels, RenderImage, SharedString, Stateful, Styled, Window, div, img,
+    prelude::*, px, svg,
 };
 
-use crate::{icons::Icon, theme::{Theme, avatar_color, theme}};
+use crate::{
+    icons::Icon,
+    theme::{Theme, avatar_color, theme},
+};
 
 pub fn icon(i: Icon, size: Pixels, color: Hsla) -> impl IntoElement + use<> {
-    svg().path(i.path()).size(size).flex_none().text_color(color)
+    svg()
+        .path(i.path())
+        .size(size)
+        .flex_none()
+        .text_color(color)
 }
 
 pub struct Tooltip(SharedString);
 
+/// メニューを開いている間はツールチップを出さない（メニューに重なるため）
+static TOOLTIPS_SUPPRESSED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub fn suppress_tooltips(on: bool) {
+    TOOLTIPS_SUPPRESSED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
         let t = theme(cx);
+        if TOOLTIPS_SUPPRESSED.load(std::sync::atomic::Ordering::Relaxed) {
+            return div();
+        }
         div()
             .px_2()
             .py_1()
             .rounded_md()
             .font(crate::theme::ui_font())
-            .bg(if t.dark { gpui::rgb(0x2b323a) } else { gpui::rgb(0x17191c) })
+            .bg(if t.dark {
+                gpui::rgb(0x2b323a)
+            } else {
+                gpui::rgb(0x17191c)
+            })
             .text_color(gpui::white())
             .text_xs()
             .shadow_md()
@@ -32,7 +55,9 @@ impl Render for Tooltip {
     }
 }
 
-pub fn tooltip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+pub fn tooltip(
+    text: impl Into<SharedString>,
+) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
     move |_, cx| cx.new(|_| Tooltip(text.clone())).into()
 }
@@ -54,7 +79,13 @@ pub fn icon_button(id: impl Into<ElementId>, i: Icon, label: &str, t: &Theme) ->
         .child(icon(i, px(20.), t.text_muted))
 }
 
-pub fn icon_button_colored(id: impl Into<ElementId>, i: Icon, label: &str, t: &Theme, color: Hsla) -> Stateful<Div> {
+pub fn icon_button_colored(
+    id: impl Into<ElementId>,
+    i: Icon,
+    label: &str,
+    t: &Theme,
+    color: Hsla,
+) -> Stateful<Div> {
     div()
         .id(id.into())
         .flex()
@@ -77,12 +108,27 @@ pub enum ButtonKind {
     Ghost,
 }
 
-pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, kind: ButtonKind, t: &Theme) -> Stateful<Div> {
+pub fn button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    kind: ButtonKind,
+    t: &Theme,
+) -> Stateful<Div> {
     let (bg, fg, hover, border) = match kind {
         ButtonKind::Primary => (t.accent, t.on_accent, t.accent_hover, t.accent),
         ButtonKind::Secondary => (t.surface, t.text, t.hover, t.border),
-        ButtonKind::Danger => (t.danger, gpui::white().into(), t.danger.opacity(0.85), t.danger),
-        ButtonKind::Ghost => (gpui::transparent_black(), t.text, t.hover, gpui::transparent_black()),
+        ButtonKind::Danger => (
+            t.danger,
+            gpui::white().into(),
+            t.danger.opacity(0.85),
+            t.danger,
+        ),
+        ButtonKind::Ghost => (
+            gpui::transparent_black(),
+            t.text,
+            t.hover,
+            gpui::transparent_black(),
+        ),
     };
     div()
         .id(id.into())
@@ -106,7 +152,11 @@ pub fn button(id: impl Into<ElementId>, label: impl Into<SharedString>, kind: Bu
 }
 
 pub fn disabled(el: Stateful<Div>, disabled: bool) -> Stateful<Div> {
-    if disabled { el.opacity(0.5).cursor_default() } else { el }
+    if disabled {
+        el.opacity(0.5).cursor_default()
+    } else {
+        el
+    }
 }
 
 /// トグルスイッチ
@@ -123,7 +173,13 @@ pub fn toggle(id: impl Into<ElementId>, on: bool, t: &Theme) -> Stateful<Div> {
         .cursor_pointer()
         .bg(if on { t.accent } else { t.selected })
         .when(on, |d| d.justify_end())
-        .child(div().size(px(18.)).rounded_full().bg(gpui::white()).shadow_sm())
+        .child(
+            div()
+                .size(px(18.))
+                .rounded_full()
+                .bg(gpui::white())
+                .shadow_sm(),
+        )
 }
 
 /// 設定などの行：ラベル＋説明＋右側の操作
@@ -143,7 +199,14 @@ pub fn setting_row(label: &str, desc: Option<&str>, control: impl IntoElement, t
                 .gap_0p5()
                 .flex_1()
                 .child(div().text_color(t.text).child(label.to_string()))
-                .when_some(desc, |d, desc| d.child(div().text_xs().text_color(t.text_muted).child(desc.to_string()))),
+                .when_some(desc, |d, desc| {
+                    d.child(
+                        div()
+                            .text_xs()
+                            .text_color(t.text_muted)
+                            .child(desc.to_string()),
+                    )
+                }),
         )
         .child(control)
 }
@@ -156,7 +219,14 @@ pub fn segmented<T: Clone + PartialEq + 'static>(
     t: &Theme,
     on_select: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
 ) -> Div {
-    let mut row = div().flex().flex_none().rounded_lg().border_1().border_color(t.border).p(px(2.)).gap(px(2.));
+    let mut row = div()
+        .flex()
+        .flex_none()
+        .rounded_lg()
+        .border_1()
+        .border_color(t.border)
+        .p(px(2.))
+        .gap(px(2.));
     for (i, (value, label)) in options.iter().enumerate() {
         let selected = value == current;
         let v = value.clone();
@@ -180,7 +250,10 @@ pub fn segmented<T: Clone + PartialEq + 'static>(
 
 pub fn initials(name: &str) -> String {
     let n = name.trim_start_matches(['@', '#', '!']);
-    n.chars().next().map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into())
+    n.chars()
+        .next()
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_else(|| "?".into())
 }
 
 /// アバター（画像があれば画像、無ければ頭文字）
@@ -209,7 +282,11 @@ pub fn avatar(name: &str, image: Option<Arc<RenderImage>>, size: Pixels) -> AnyE
 }
 
 pub fn badge(count: u64, highlight: bool, t: &Theme) -> Div {
-    let text = if count > 99 { "99+".to_string() } else { count.to_string() };
+    let text = if count > 99 {
+        "99+".to_string()
+    } else {
+        count.to_string()
+    };
     div()
         .flex_none()
         .min_w(px(18.))
@@ -245,7 +322,12 @@ pub fn modal_frame(title: &str, width: Pixels, t: &Theme) -> Div {
         .border_color(t.border)
         .shadow_lg()
         .text_color(t.text)
-        .child(div().text_lg().font_weight(gpui::FontWeight::SEMIBOLD).child(title.to_string()))
+        .child(
+            div()
+                .text_lg()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(title.to_string()),
+        )
 }
 
 /// 入力欄の枠
@@ -254,7 +336,14 @@ pub fn field(label: Option<&str>, input: impl IntoElement, t: &Theme) -> Div {
         .flex()
         .flex_col()
         .gap_1()
-        .when_some(label, |d, l| d.child(div().text_sm().text_color(t.text_muted).child(l.to_string())))
+        .when_some(label, |d, l| {
+            d.child(
+                div()
+                    .text_sm()
+                    .text_color(t.text_muted)
+                    .child(l.to_string()),
+            )
+        })
         .child(
             div()
                 .w_full()
@@ -269,9 +358,14 @@ pub fn field(label: Option<&str>, input: impl IntoElement, t: &Theme) -> Div {
         )
 }
 
-
 /// メニュー項目
-pub fn menu_item(id: impl Into<ElementId>, i: Option<Icon>, label: impl Into<SharedString>, danger: bool, t: &Theme) -> Stateful<Div> {
+pub fn menu_item(
+    id: impl Into<ElementId>,
+    i: Option<Icon>,
+    label: impl Into<SharedString>,
+    danger: bool,
+    t: &Theme,
+) -> Stateful<Div> {
     let color = if danger { t.danger } else { t.text };
     div()
         .id(id.into())
@@ -304,13 +398,21 @@ pub fn menu_frame(t: &Theme) -> Div {
 
 pub fn format_time(ms: u64, h12: bool) -> String {
     use chrono::{Local, TimeZone};
-    let Some(dt) = Local.timestamp_millis_opt(ms as i64).single() else { return String::new() };
-    if h12 { dt.format("%-I:%M %p").to_string() } else { dt.format("%H:%M").to_string() }
+    let Some(dt) = Local.timestamp_millis_opt(ms as i64).single() else {
+        return String::new();
+    };
+    if h12 {
+        dt.format("%-I:%M %p").to_string()
+    } else {
+        dt.format("%H:%M").to_string()
+    }
 }
 
 pub fn format_date(ms: u64) -> String {
     use chrono::{Datelike, Local, TimeZone};
-    let Some(dt) = Local.timestamp_millis_opt(ms as i64).single() else { return String::new() };
+    let Some(dt) = Local.timestamp_millis_opt(ms as i64).single() else {
+        return String::new();
+    };
     let today = Local::now().date_naive();
     let d = dt.date_naive();
     if d == today {
@@ -332,7 +434,11 @@ pub fn format_size(bytes: u64) -> String {
         v /= 1024.0;
         u += 1;
     }
-    if u == 0 { format!("{bytes} B") } else { format!("{v:.1} {}", UNITS[u]) }
+    if u == 0 {
+        format!("{bytes} B")
+    } else {
+        format!("{v:.1} {}", UNITS[u])
+    }
 }
 
 #[cfg(test)]

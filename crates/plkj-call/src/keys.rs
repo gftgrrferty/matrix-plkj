@@ -22,7 +22,10 @@ pub struct MediaKey {
 
 impl std::fmt::Debug for MediaKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MediaKey").field("index", &self.index).field("key", &"[REDACTED]").finish()
+        f.debug_struct("MediaKey")
+            .field("index", &self.index)
+            .field("key", &"[REDACTED]")
+            .finish()
     }
 }
 
@@ -30,7 +33,10 @@ impl MediaKey {
     pub fn generate(index: i32) -> Self {
         let mut key = Zeroizing::new(vec![0u8; 32]);
         rand::fill(&mut key[..]);
-        Self { index: index.rem_euclid(KEY_RING_SIZE), key }
+        Self {
+            index: index.rem_euclid(KEY_RING_SIZE),
+            key,
+        }
     }
 
     pub fn to_base64(&self) -> Zeroizing<String> {
@@ -39,7 +45,13 @@ impl MediaKey {
 }
 
 /// 送信用の to-device content（旧形式は `keys` も含める）
-pub fn to_device_content(room_id: &str, user_id: &str, device_id: &str, key: &MediaKey, legacy: bool) -> Value {
+pub fn to_device_content(
+    room_id: &str,
+    user_id: &str,
+    device_id: &str,
+    key: &MediaKey,
+    legacy: bool,
+) -> Value {
     let k = json!({ "index": key.index, "key": key.to_base64().as_str() });
     let member_id = format!("{user_id}:{device_id}");
     let mut v = json!({
@@ -77,14 +89,32 @@ pub enum KeyRejection {
 
 /// to-device イベントの content を検証して鍵を取り出す。
 /// `was_encrypted` が false（Olm で暗号化されていない）なら必ず拒否する。
-pub fn parse_to_device(sender: &str, content: &Value, was_encrypted: bool) -> Result<ReceivedKey, KeyRejection> {
+pub fn parse_to_device(
+    sender: &str,
+    content: &Value,
+    was_encrypted: bool,
+) -> Result<ReceivedKey, KeyRejection> {
     if !was_encrypted {
         return Err(KeyRejection::Plaintext);
     }
-    let room_id = content.get("room_id").and_then(|v| v.as_str()).ok_or(KeyRejection::Malformed)?;
-    let mk = content.get("media_key").or_else(|| content.get("keys")).ok_or(KeyRejection::Malformed)?;
-    let key_b64 = mk.get("key").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).ok_or(KeyRejection::Malformed)?;
-    let index = mk.get("index").and_then(|v| v.as_i64()).filter(|i| (0..=255).contains(i)).ok_or(KeyRejection::Malformed)?;
+    let room_id = content
+        .get("room_id")
+        .and_then(|v| v.as_str())
+        .ok_or(KeyRejection::Malformed)?;
+    let mk = content
+        .get("media_key")
+        .or_else(|| content.get("keys"))
+        .ok_or(KeyRejection::Malformed)?;
+    let key_b64 = mk
+        .get("key")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or(KeyRejection::Malformed)?;
+    let index = mk
+        .get("index")
+        .and_then(|v| v.as_i64())
+        .filter(|i| (0..=255).contains(i))
+        .ok_or(KeyRejection::Malformed)?;
     let device_id = content
         .get("member")
         .and_then(|m| m.get("claimed_device_id"))
@@ -127,7 +157,10 @@ mod tests {
     fn roundtrip_and_reject_plaintext() {
         let k = MediaKey::generate(3);
         let c = to_device_content("!r:x", "@a:x", "DEV", &k, true);
-        assert_eq!(parse_to_device("@a:x", &c, false), Err(KeyRejection::Plaintext));
+        assert_eq!(
+            parse_to_device("@a:x", &c, false),
+            Err(KeyRejection::Plaintext)
+        );
         let r = parse_to_device("@a:x", &c, true).unwrap();
         assert_eq!(r.index, 3);
         assert_eq!(r.key, *k.key);
@@ -146,9 +179,16 @@ mod tests {
 
     #[test]
     fn malformed() {
-        assert_eq!(parse_to_device("@b:x", &json!({"room_id":"!r"}), true), Err(KeyRejection::Malformed));
         assert_eq!(
-            parse_to_device("@b:x", &json!({"room_id":"!r","media_key":{"index":0,"key":""},"member":{"claimed_device_id":"D"}}), true),
+            parse_to_device("@b:x", &json!({"room_id":"!r"}), true),
+            Err(KeyRejection::Malformed)
+        );
+        assert_eq!(
+            parse_to_device(
+                "@b:x",
+                &json!({"room_id":"!r","media_key":{"index":0,"key":""},"member":{"claimed_device_id":"D"}}),
+                true
+            ),
             Err(KeyRejection::Malformed)
         );
     }

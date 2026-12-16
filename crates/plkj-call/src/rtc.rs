@@ -3,15 +3,12 @@
 //! Element Call / matrix-js-sdk の実装（`src/matrixrtc/MembershipManager.ts`,
 //! `LivekitTransport.ts`）と互換になるようにしている。
 
-use plkj_i18n::{t, tf};
 use base64::Engine;
 use matrix_sdk::{
     Client, Room,
-    ruma::{
-        api::client::account::request_openid_token,
-        events::StateEventType,
-    },
+    ruma::{api::client::account::request_openid_token, events::StateEventType},
 };
+use plkj_i18n::{t, tf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -45,7 +42,10 @@ impl LivekitTransport {
 
     /// 同じ SFU かどうかを判定するためのキー
     pub fn key(&self) -> String {
-        self.url.clone().or_else(|| self.livekit_service_url.clone()).unwrap_or_default()
+        self.url
+            .clone()
+            .or_else(|| self.livekit_service_url.clone())
+            .unwrap_or_default()
     }
 
     /// 参加イベントに載せる形（Ruma ベースのクライアント互換のため type は常に `livekit`）
@@ -59,7 +59,10 @@ impl LivekitTransport {
 /// `m.livekit` を優先して1つ選ぶ（`selectLivekitTransport` 相当）
 pub fn select_transport(list: &[LivekitTransport]) -> Option<LivekitTransport> {
     let lk: Vec<&LivekitTransport> = list.iter().filter(|t| t.is_livekit()).collect();
-    lk.iter().find(|t| t.kind == STABLE_LIVEKIT).or(lk.first()).map(|t| (*t).clone())
+    lk.iter()
+        .find(|t| t.kind == STABLE_LIVEKIT)
+        .or(lk.first())
+        .map(|t| (*t).clone())
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -96,7 +99,8 @@ pub async fn discover_transports(client: &Client) -> Vec<LivekitTransport> {
             && let Ok(v) = resp.json::<Value>().await
         {
             // 安定版は `transports`、MSC4143 の不安定版は `rtc_transports`
-            let list = parse_transport_list(v.get("transports").or_else(|| v.get("rtc_transports")));
+            let list =
+                parse_transport_list(v.get("transports").or_else(|| v.get("rtc_transports")));
             if !list.is_empty() {
                 return list;
             }
@@ -119,7 +123,12 @@ pub async fn discover_transports(client: &Client) -> Vec<LivekitTransport> {
 
 fn parse_transport_list(v: Option<&Value>) -> Vec<LivekitTransport> {
     v.and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|x| serde_json::from_value::<LivekitTransport>(x.clone()).ok()).filter(|t| t.is_livekit()).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| serde_json::from_value::<LivekitTransport>(x.clone()).ok())
+                .filter(|t| t.is_livekit())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -170,7 +179,11 @@ impl RtcMember {
     pub fn backend_identities(&self) -> Vec<String> {
         let mut ids = vec![format!("{}:{}", self.user_id, self.device_id)];
         ids.push(hashed_identity(&self.user_id, &self.member_id));
-        ids.push(legacy_hashed_identity(&self.user_id, &self.device_id, &self.member_id));
+        ids.push(legacy_hashed_identity(
+            &self.user_id,
+            &self.device_id,
+            &self.member_id,
+        ));
         ids
     }
 }
@@ -193,27 +206,46 @@ pub fn legacy_hashed_identity(user_id: &str, device_id: &str, member_id: &str) -
 pub fn jwt_identity(jwt: &str) -> Option<String> {
     use base64::Engine;
     let payload = jwt.split('.').nth(1)?;
-    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload.trim_end_matches('=')).ok()?;
+    let bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(payload.trim_end_matches('='))
+        .ok()?;
     let v: Value = serde_json::from_slice(&bytes).ok()?;
     v.get("sub").and_then(|s| s.as_str()).map(str::to_string)
 }
 
 /// 部屋の現在の通話参加者を state から読む（期限切れ・空イベントは除外）
 pub async fn read_members(room: &Room) -> Vec<RtcMember> {
-    let Ok(events) = room.get_state_events(StateEventType::from(CALL_MEMBER_EVENT)).await else {
+    let Ok(events) = room
+        .get_state_events(StateEventType::from(CALL_MEMBER_EVENT))
+        .await
+    else {
         return Vec::new();
     };
     let now = now_ms();
     let mut out = Vec::new();
     for raw in events {
-        let matrix_sdk::deserialized_responses::RawAnySyncOrStrippedState::Sync(raw) = raw else { continue };
+        let matrix_sdk::deserialized_responses::RawAnySyncOrStrippedState::Sync(raw) = raw else {
+            continue;
+        };
         let json: Value = match serde_json::from_str(raw.json().get()) {
             Ok(v) => v,
             Err(_) => continue,
         };
-        let sender = json.get("sender").and_then(|s| s.as_str()).unwrap_or_default().to_string();
-        let origin_ts = json.get("origin_server_ts").and_then(|s| s.as_u64()).unwrap_or(0);
-        if let Some(m) = parse_member(&sender, origin_ts, json.get("content").unwrap_or(&Value::Null), now) {
+        let sender = json
+            .get("sender")
+            .and_then(|s| s.as_str())
+            .unwrap_or_default()
+            .to_string();
+        let origin_ts = json
+            .get("origin_server_ts")
+            .and_then(|s| s.as_u64())
+            .unwrap_or(0);
+        if let Some(m) = parse_member(
+            &sender,
+            origin_ts,
+            json.get("content").unwrap_or(&Value::Null),
+            now,
+        ) {
             out.push(m);
         }
     }
@@ -229,12 +261,22 @@ pub fn parse_member(sender: &str, origin_ts: u64, content: &Value, now: u64) -> 
     if obj.get("application").and_then(|a| a.as_str()) != Some("m.call") {
         return None;
     }
-    if obj.get("scope").and_then(|a| a.as_str()).is_some_and(|s| s != "m.room") {
+    if obj
+        .get("scope")
+        .and_then(|a| a.as_str())
+        .is_some_and(|s| s != "m.room")
+    {
         return None;
     }
     let device_id = obj.get("device_id")?.as_str()?.to_string();
-    let created_ts = obj.get("created_ts").and_then(|v| v.as_u64()).unwrap_or(origin_ts);
-    let expires = obj.get("expires").and_then(|v| v.as_u64()).unwrap_or(MEMBERSHIP_EXPIRES_MS);
+    let created_ts = obj
+        .get("created_ts")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(origin_ts);
+    let expires = obj
+        .get("expires")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(MEMBERSHIP_EXPIRES_MS);
     if created_ts + expires < now {
         return None;
     }
@@ -244,7 +286,13 @@ pub fn parse_member(sender: &str, origin_ts: u64, content: &Value, now: u64) -> 
         .and_then(|v| v.as_str())
         .map(str::to_string)
         .unwrap_or_else(|| format!("{sender}:{device_id}"));
-    Some(RtcMember { user_id: sender.to_string(), device_id, member_id, transports, created_ts })
+    Some(RtcMember {
+        user_id: sender.to_string(),
+        device_id,
+        member_id,
+        transports,
+        created_ts,
+    })
 }
 
 /// SFU / JWT サービス / .well-known 用の HTTP クライアント（rustls、OS のルート証明書）
@@ -262,7 +310,10 @@ fn http() -> reqwest::Client {
 }
 
 pub fn now_ms() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 /// LiveKit 接続情報
@@ -276,14 +327,27 @@ pub struct SfuGrant {
 
 impl std::fmt::Debug for SfuGrant {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SfuGrant").field("url", &self.url).field("jwt", &"[REDACTED]").finish()
+        f.debug_struct("SfuGrant")
+            .field("url", &self.url)
+            .field("jwt", &"[REDACTED]")
+            .finish()
     }
 }
 
 /// LiveKit のトークンを取得する
-pub async fn fetch_grant(client: &Client, room: &Room, transport: &LivekitTransport) -> Result<SfuGrant, RtcError> {
-    let user_id = client.user_id().ok_or_else(|| RtcError::Other(t!("未ログイン", "Not signed in").into()))?.to_string();
-    let device_id = client.device_id().ok_or_else(|| RtcError::Other(t!("未ログイン", "Not signed in").into()))?.to_string();
+pub async fn fetch_grant(
+    client: &Client,
+    room: &Room,
+    transport: &LivekitTransport,
+) -> Result<SfuGrant, RtcError> {
+    let user_id = client
+        .user_id()
+        .ok_or_else(|| RtcError::Other(t!("未ログイン", "Not signed in").into()))?
+        .to_string();
+    let device_id = client
+        .device_id()
+        .ok_or_else(|| RtcError::Other(t!("未ログイン", "Not signed in").into()))?
+        .to_string();
     let member_id = format!("{user_id}:{device_id}");
     let http = http();
 
@@ -309,22 +373,41 @@ pub async fn fetch_grant(client: &Client, room: &Room, transport: &LivekitTransp
         }
         match req.send().await {
             Ok(resp) if resp.status().is_success() => {
-                let v: Value = resp.json().await.map_err(|e| RtcError::Token(e.to_string()))?;
-                let jwt = v.get("jwt").and_then(|j| j.as_str()).ok_or_else(|| RtcError::Token(t!("jwt がありません", "No jwt in the response").into()))?;
-                return Ok(SfuGrant { url: sfu_url.clone(), jwt: jwt.to_string(), identity: hashed_identity(&user_id, &member_id) });
+                let v: Value = resp
+                    .json()
+                    .await
+                    .map_err(|e| RtcError::Token(e.to_string()))?;
+                let jwt = v.get("jwt").and_then(|j| j.as_str()).ok_or_else(|| {
+                    RtcError::Token(t!("jwt がありません", "No jwt in the response").into())
+                })?;
+                return Ok(SfuGrant {
+                    url: sfu_url.clone(),
+                    jwt: jwt.to_string(),
+                    identity: hashed_identity(&user_id, &member_id),
+                });
             }
             Ok(resp) if transport.livekit_service_url.is_none() => {
-                return Err(RtcError::Token(format!("get_token: HTTP {}", resp.status())));
+                return Err(RtcError::Token(format!(
+                    "get_token: HTTP {}",
+                    resp.status()
+                )));
             }
-            Err(e) if transport.livekit_service_url.is_none() => return Err(RtcError::Token(e.to_string())),
+            Err(e) if transport.livekit_service_url.is_none() => {
+                return Err(RtcError::Token(e.to_string()));
+            }
             _ => {}
         }
     }
 
     // 旧方式: lk-jwt-service に OpenID トークンを渡す
-    let service = transport.livekit_service_url.as_ref().ok_or(RtcError::NoTransport)?;
+    let service = transport
+        .livekit_service_url
+        .as_ref()
+        .ok_or(RtcError::NoTransport)?;
     let oid = client
-        .send(request_openid_token::v3::Request::new(client.user_id().unwrap().to_owned()))
+        .send(request_openid_token::v3::Request::new(
+            client.user_id().unwrap().to_owned(),
+        ))
         .await
         .map_err(|e| RtcError::Token(tf!("OpenID トークン: {e}", "OpenID token: {e}")))?;
     let openid = json!({
@@ -354,10 +437,21 @@ pub async fn fetch_grant(client: &Client, room: &Room, transport: &LivekitTransp
     for (url, body) in attempts {
         match http.post(&url).json(&body).send().await {
             Ok(resp) if resp.status().is_success() => {
-                let v: Value = resp.json().await.map_err(|e| RtcError::Token(e.to_string()))?;
-                let jwt = v.get("jwt").and_then(|j| j.as_str()).ok_or_else(|| RtcError::Token(t!("jwt がありません", "No jwt in the response").into()))?;
-                let sfu = v.get("url").and_then(|j| j.as_str()).ok_or_else(|| RtcError::Token(t!("url がありません", "No url in the response").into()))?;
-                return Ok(SfuGrant { url: sfu.to_string(), jwt: jwt.to_string(), identity: format!("{user_id}:{device_id}") });
+                let v: Value = resp
+                    .json()
+                    .await
+                    .map_err(|e| RtcError::Token(e.to_string()))?;
+                let jwt = v.get("jwt").and_then(|j| j.as_str()).ok_or_else(|| {
+                    RtcError::Token(t!("jwt がありません", "No jwt in the response").into())
+                })?;
+                let sfu = v.get("url").and_then(|j| j.as_str()).ok_or_else(|| {
+                    RtcError::Token(t!("url がありません", "No url in the response").into())
+                })?;
+                return Ok(SfuGrant {
+                    url: sfu.to_string(),
+                    jwt: jwt.to_string(),
+                    identity: format!("{user_id}:{device_id}"),
+                });
             }
             Ok(resp) => last_err = format!("{url}: HTTP {}", resp.status()),
             Err(e) => last_err = format!("{url}: {e}"),
@@ -377,9 +471,22 @@ mod tests {
 
     #[test]
     fn select_prefers_stable() {
-        let legacy = LivekitTransport { kind: "livekit".into(), url: None, server_name: None, livekit_service_url: Some("https://jwt".into()) };
-        let stable = LivekitTransport { kind: "m.livekit".into(), url: Some("wss://sfu".into()), server_name: None, livekit_service_url: None };
-        assert_eq!(select_transport(&[legacy.clone(), stable.clone()]), Some(stable.clone()));
+        let legacy = LivekitTransport {
+            kind: "livekit".into(),
+            url: None,
+            server_name: None,
+            livekit_service_url: Some("https://jwt".into()),
+        };
+        let stable = LivekitTransport {
+            kind: "m.livekit".into(),
+            url: Some("wss://sfu".into()),
+            server_name: None,
+            livekit_service_url: None,
+        };
+        assert_eq!(
+            select_transport(&[legacy.clone(), stable.clone()]),
+            Some(stable.clone())
+        );
         assert_eq!(select_transport(&[legacy.clone()]), Some(legacy.clone()));
         // membership には常に type=livekit で載せる
         assert_eq!(stable.for_membership()["type"], "livekit");
@@ -388,7 +495,18 @@ mod tests {
     #[test]
     fn parses_membership() {
         let now = 1_000_000;
-        let content = membership_content("DEV", "@a:b", &[LivekitTransport { kind: "livekit".into(), url: None, server_name: None, livekit_service_url: Some("https://jwt".into()) }], true, Some(now - 10));
+        let content = membership_content(
+            "DEV",
+            "@a:b",
+            &[LivekitTransport {
+                kind: "livekit".into(),
+                url: None,
+                server_name: None,
+                livekit_service_url: Some("https://jwt".into()),
+            }],
+            true,
+            Some(now - 10),
+        );
         let m = parse_member("@a:b", now - 5, &content, now).unwrap();
         assert_eq!(m.device_id, "DEV");
         assert_eq!(m.member_id, "@a:b:DEV");
@@ -414,7 +532,8 @@ mod tests {
     #[test]
     fn jwt_sub() {
         use base64::Engine;
-        let p = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"sub":"abc","video":{}}"#);
+        let p =
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(br#"{"sub":"abc","video":{}}"#);
         assert_eq!(jwt_identity(&format!("h.{p}.s")).as_deref(), Some("abc"));
         assert_eq!(jwt_identity("bad"), None);
     }

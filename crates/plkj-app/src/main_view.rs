@@ -4,8 +4,8 @@ use plkj_i18n::{t, tf};
 use std::{cell::Cell, rc::Rc, time::Instant};
 
 use gpui::{
-    AnyElement, App, Context, Entity, ExternalPaths, FontWeight, ImageSource, InteractiveText, IntoElement, ObjectFit, SharedString,
-    StyledText, Window, div, img, list, prelude::*, px,
+    AnyElement, App, Context, Entity, ExternalPaths, FontWeight, ImageSource, InteractiveText,
+    IntoElement, ObjectFit, SharedString, StyledText, Window, div, img, list, prelude::*, px,
 };
 use plkj_core::{
     Command,
@@ -26,7 +26,11 @@ pub const RAIL_W: f32 = 68.;
 pub const LIST_W: f32 = 300.;
 
 impl AppView {
-    pub fn render_main(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub fn render_main(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let t = cx.global::<Theme>().clone();
         let show_call = self.call_ui.active() && !self.call_ui.minimized;
         let center = if show_call {
@@ -41,20 +45,40 @@ impl AppView {
             .child(self.render_rail(&t, cx))
             .child(self.render_room_list(&t, window, cx))
             .child(div().flex_1().h_full().min_w(px(360.)).child(center))
-            .when(self.show_info && !show_call && self.selected_room.is_some(), |d| d.child(self.render_room_info(&t, window, cx)))
+            .when(
+                self.show_info && !show_call && self.selected_room.is_some(),
+                |d| d.child(self.render_room_info(&t, window, cx)),
+            )
     }
 
     // ---------------- 左レール ----------------
 
     fn render_rail(&mut self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let home_selected = self.selected_space.is_none();
-        let home_unread: u64 = self.rooms.iter().filter(|r| !r.is_space).map(|r| r.unread_notifications).sum();
-        let mut spaces = div().id("spaces").flex().flex_col().items_center().gap_2().flex_1().overflow_y_scroll();
+        let home_unread: u64 = self
+            .rooms
+            .iter()
+            .filter(|r| !r.is_space)
+            .map(|r| r.unread_notifications)
+            .sum();
+        let mut spaces = div()
+            .id("spaces")
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_2()
+            .flex_1()
+            .overflow_y_scroll();
         for s in self.spaces.iter() {
             let selected = self.selected_space.as_deref() == Some(s.room_id.as_str());
             let id = s.room_id.clone();
             let img_data = self.media_image(&s.avatar, Some((96, 96)));
-            let unread: u64 = self.rooms.iter().filter(|r| s.children.contains(&r.room_id)).map(|r| r.unread_notifications).sum();
+            let unread: u64 = self
+                .rooms
+                .iter()
+                .filter(|r| s.children.contains(&r.room_id))
+                .map(|r| r.unread_notifications)
+                .sum();
             spaces = spaces.child(
                 div()
                     .id(SharedString::from(format!("space-{}", s.room_id)))
@@ -62,7 +86,11 @@ impl AppView {
                     .p(px(3.))
                     .rounded_xl()
                     .border_2()
-                    .border_color(if selected { t.accent } else { gpui::transparent_black() })
+                    .border_color(if selected {
+                        t.accent
+                    } else {
+                        gpui::transparent_black()
+                    })
                     .cursor_pointer()
                     .tooltip(tooltip(s.name.clone()))
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -70,7 +98,15 @@ impl AppView {
                         cx.notify();
                     }))
                     .child(avatar(&s.name, img_data, px(40.)))
-                    .when(unread > 0, |d| d.child(div().absolute().top(px(-4.)).right(px(-4.)).child(badge(unread, false, t)))),
+                    .when(unread > 0, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .top(px(-4.))
+                                .right(px(-4.))
+                                .child(badge(unread, false, t)),
+                        )
+                    }),
             );
         }
         div()
@@ -95,15 +131,29 @@ impl AppView {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .bg(if home_selected { t.selected } else { gpui::transparent_black() })
+                    .bg(if home_selected {
+                        t.selected
+                    } else {
+                        gpui::transparent_black()
+                    })
                     .hover(|s| s.bg(t.hover))
                     .tooltip(tooltip(t!("ホーム", "Home")))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.selected_space = None;
                         cx.notify();
                     }))
-                    .child(icon(Icon::Home, px(24.), if home_selected { t.text } else { t.text_muted }))
-                    .when(home_unread > 0, |d| d.child(div().absolute().top(px(-2.)).right(px(-2.)).child(badge(home_unread, false, t)))),
+                    .child(icon(
+                        Icon::Home,
+                        px(24.),
+                        if home_selected { t.text } else { t.text_muted },
+                    ))
+                    .when(home_unread > 0, |d| {
+                        d.child(div().absolute().top(px(-2.)).right(px(-2.)).child(badge(
+                            home_unread,
+                            false,
+                            t,
+                        )))
+                    }),
             )
             .child(div().w(px(32.)).h(px(1.)).bg(t.border))
             .child(spaces)
@@ -120,26 +170,56 @@ impl AppView {
                     .hover(|s| s.bg(t.hover))
                     .active(|s| s.bg(t.selected))
                     .tooltip(tooltip(t!("設定", "Settings")))
-                    .on_click(cx.listener(|this, _, _, cx| this.open_settings(crate::app::SettingsTab::Account, cx)))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.open_settings(crate::app::SettingsTab::Account, cx)
+                    }))
                     .child(icon(Icon::Settings, px(28.), t.text_muted)),
             )
     }
 
     // ---------------- 部屋一覧 ----------------
 
-    fn render_room_list(&mut self, t: &Theme, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_room_list(
+        &mut self,
+        t: &Theme,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let title = match &self.selected_space {
-            Some(s) => self.spaces.iter().find(|sp| &sp.room_id == s).map(|sp| sp.name.clone()).unwrap_or_else(|| t!("スペース", "Spaces").into()),
+            Some(s) => self
+                .spaces
+                .iter()
+                .find(|sp| &sp.room_id == s)
+                .map(|sp| sp.name.clone())
+                .unwrap_or_else(|| t!("スペース", "Spaces").into()),
             None => t!("ホーム", "Home").into(),
         };
         let rooms = self.visible_rooms(cx);
-        let invites: Vec<&RoomSummary> = rooms.iter().filter(|r| r.membership == Membership::Invited).collect();
-        let people: Vec<&RoomSummary> = rooms.iter().filter(|r| r.membership != Membership::Invited && r.is_dm).collect();
-        let groups: Vec<&RoomSummary> = rooms.iter().filter(|r| r.membership != Membership::Invited && !r.is_dm).collect();
-        let shortcut = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" };
+        let invites: Vec<&RoomSummary> = rooms
+            .iter()
+            .filter(|r| r.membership == Membership::Invited)
+            .collect();
+        let people: Vec<&RoomSummary> = rooms
+            .iter()
+            .filter(|r| r.membership != Membership::Invited && r.is_dm)
+            .collect();
+        let groups: Vec<&RoomSummary> = rooms
+            .iter()
+            .filter(|r| r.membership != Membership::Invited && !r.is_dm)
+            .collect();
+        let shortcut = if cfg!(target_os = "macos") {
+            "⌘K"
+        } else {
+            "Ctrl+K"
+        };
 
         let mut filters = div().flex().gap_1().px_3().pb_2();
-        for (f, label) in [(RoomFilter::Unread, "Unread"), (RoomFilter::People, "People"), (RoomFilter::Rooms, "Rooms"), (RoomFilter::Mentions, "Mentions")] {
+        for (f, label) in [
+            (RoomFilter::Unread, "Unread"),
+            (RoomFilter::People, "People"),
+            (RoomFilter::Rooms, "Rooms"),
+            (RoomFilter::Mentions, "Mentions"),
+        ] {
             let on = self.filter == Some(f);
             filters = filters.child(
                 div()
@@ -152,19 +232,38 @@ impl AppView {
                     .text_xs()
                     .cursor_pointer()
                     .border_color(if on { t.accent } else { t.border })
-                    .bg(if on { t.accent } else { gpui::transparent_black() })
+                    .bg(if on {
+                        t.accent
+                    } else {
+                        gpui::transparent_black()
+                    })
                     .text_color(if on { t.on_accent } else { t.text_muted })
                     .hover(|s| s.border_color(t.accent))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.filter = if this.filter == Some(f) { None } else { Some(f) };
+                        this.filter = if this.filter == Some(f) {
+                            None
+                        } else {
+                            Some(f)
+                        };
                         cx.notify();
                     }))
                     .child(label),
             );
         }
 
-        let mut list_el = div().id("room-list").flex().flex_col().flex_1().overflow_y_scroll().px_2().pb_2();
-        for (key, label, items) in [("invites", t!("招待", "Invites"), &invites), ("people", t!("連絡先", "People"), &people), ("rooms", t!("ルーム", "Rooms"), &groups)] {
+        let mut list_el = div()
+            .id("room-list")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .overflow_y_scroll()
+            .px_2()
+            .pb_2();
+        for (key, label, items) in [
+            ("invites", t!("招待", "Invites"), &invites),
+            ("people", t!("連絡先", "People"), &people),
+            ("rooms", t!("ルーム", "Rooms"), &groups),
+        ] {
             if items.is_empty() {
                 continue;
             }
@@ -188,7 +287,15 @@ impl AppView {
                         }
                         cx.notify();
                     }))
-                    .child(icon(if collapsed { Icon::ChevronRight } else { Icon::ChevronDown }, px(14.), t.text_muted))
+                    .child(icon(
+                        if collapsed {
+                            Icon::ChevronRight
+                        } else {
+                            Icon::ChevronDown
+                        },
+                        px(14.),
+                        t.text_muted,
+                    ))
                     .child(tf!("{label}（{}）", "{label} ({})", items.len())),
             );
             if !collapsed {
@@ -198,9 +305,18 @@ impl AppView {
             }
         }
         if rooms.is_empty() {
-            list_el = list_el.child(
-                div().p_4().text_sm().text_color(t.text_muted).child(if !self.rooms_loaded { t!("部屋を読み込み中…", "Loading rooms…") } else if self.rooms.is_empty() { t!("まだ部屋がありません。上の ＋ から作成・参加できます", "No rooms yet. Create or join one with the + above") } else { t!("該当する部屋はありません", "No matching rooms") }),
-            );
+            list_el = list_el.child(div().p_4().text_sm().text_color(t.text_muted).child(
+                if !self.rooms_loaded {
+                    t!("部屋を読み込み中…", "Loading rooms…")
+                } else if self.rooms.is_empty() {
+                    t!(
+                        "まだ部屋がありません。上の ＋ から作成・参加できます",
+                        "No rooms yet. Create or join one with the + above"
+                    )
+                } else {
+                    t!("該当する部屋はありません", "No matching rooms")
+                },
+            ));
         }
 
         div()
@@ -220,11 +336,33 @@ impl AppView {
                     .items_center()
                     .justify_between()
                     .px_4()
-                    .child(div().text_lg().font_weight(FontWeight::BOLD).truncate().child(title))
-                    .child(icon_button("compose", Icon::Plus, t!("新規（部屋を作成・DM・参加）", "New (create a room, start a DM, join)"), t).on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
-                        this.menu = Some(OpenMenu { kind: MenuKind::Compose, position: ev.position() });
-                        cx.notify();
-                    }))),
+                    .child(
+                        div()
+                            .text_lg()
+                            .font_weight(FontWeight::BOLD)
+                            .truncate()
+                            .child(title),
+                    )
+                    .child(
+                        icon_button(
+                            "compose",
+                            Icon::Plus,
+                            t!(
+                                "新規（部屋を作成・DM・参加）",
+                                "New (create a room, start a DM, join)"
+                            ),
+                            t,
+                        )
+                        .on_click(cx.listener(
+                            |this, ev: &gpui::ClickEvent, _, cx| {
+                                this.menu = Some(OpenMenu {
+                                    kind: MenuKind::Compose,
+                                    position: ev.position(),
+                                });
+                                cx.notify();
+                            },
+                        )),
+                    ),
             )
             .child(
                 div().px_3().pb_2().child(
@@ -240,27 +378,42 @@ impl AppView {
                         .border_color(t.border)
                         .child(icon(Icon::Search, px(16.), t.text_muted))
                         .child(div().flex_1().min_w_0().child(self.inputs.search.clone()))
-                        .child(div().text_xs().text_color(t.text_faint).px_1().rounded_sm().border_1().border_color(t.border).child(shortcut)),
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(t.text_faint)
+                                .px_1()
+                                .rounded_sm()
+                                .border_1()
+                                .border_color(t.border)
+                                .child(shortcut),
+                        ),
                 ),
             )
             .child(filters)
             .child(list_el)
-            .when(self.sync == SyncStatus::Offline || self.sync == SyncStatus::Error, |d| {
-                d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .px_4()
-                        .py_2()
-                        .text_xs()
-                        .text_color(t.warning)
-                        .border_t_1()
-                        .border_color(t.border)
-                        .child(icon(Icon::Alert, px(14.), t.warning))
-                        .child(t!("サーバーに接続できません。再接続しています…", "Cannot connect to the server. Reconnecting…")),
-                )
-            })
+            .when(
+                self.sync == SyncStatus::Offline || self.sync == SyncStatus::Error,
+                |d| {
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .px_4()
+                            .py_2()
+                            .text_xs()
+                            .text_color(t.warning)
+                            .border_t_1()
+                            .border_color(t.border)
+                            .child(icon(Icon::Alert, px(14.), t.warning))
+                            .child(t!(
+                                "サーバーに接続できません。再接続しています…",
+                                "Cannot connect to the server. Reconnecting…"
+                            )),
+                    )
+                },
+            )
     }
 
     fn render_room_row(&self, r: &RoomSummary, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
@@ -268,15 +421,28 @@ impl AppView {
         let unread = r.is_unread();
         let id = r.room_id.clone();
         let id_menu = r.room_id.clone();
-        let call_count = self.room_calls.get(&r.room_id).copied().filter(|c| *c > 0).or(r.has_active_call.then_some(0));
-        let in_this_call = self.call_ui.active() && self.call_ui.room_id.as_deref() == Some(r.room_id.as_str());
+        let call_count = self
+            .room_calls
+            .get(&r.room_id)
+            .copied()
+            .filter(|c| *c > 0)
+            .or(r.has_active_call.then_some(0));
+        let in_this_call =
+            self.call_ui.active() && self.call_ui.room_id.as_deref() == Some(r.room_id.as_str());
         let preview = if self.settings.sidebar.show_preview {
             match r.membership {
-                Membership::Invited => Some(tf!("{} さんからの招待", "Invitation from {}", r.inviter.clone().unwrap_or_default())),
-                _ => r.preview.as_ref().map(|p| match (&r.preview_sender, r.is_dm) {
-                    (Some(s), false) => format!("{s}: {p}"),
-                    _ => p.clone(),
-                }),
+                Membership::Invited => Some(tf!(
+                    "{} さんからの招待",
+                    "Invitation from {}",
+                    r.inviter.clone().unwrap_or_default()
+                )),
+                _ => r
+                    .preview
+                    .as_ref()
+                    .map(|p| match (&r.preview_sender, r.is_dm) {
+                        (Some(s), false) => format!("{s}: {p}"),
+                        _ => p.clone(),
+                    }),
             }
         } else {
             None
@@ -292,13 +458,22 @@ impl AppView {
             .py_1p5()
             .rounded_lg()
             .cursor_pointer()
-            .bg(if selected { t.selected } else { gpui::transparent_black() })
+            .bg(if selected {
+                t.selected
+            } else {
+                gpui::transparent_black()
+            })
             .hover(|s| s.bg(t.hover))
-            .on_click(cx.listener(move |this, _, window, cx| this.select_room(id.clone(), window, cx)))
+            .on_click(
+                cx.listener(move |this, _, window, cx| this.select_room(id.clone(), window, cx)),
+            )
             .on_mouse_down(
                 gpui::MouseButton::Right,
                 cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
-                    this.menu = Some(OpenMenu { kind: MenuKind::Room(id_menu.clone()), position: ev.position });
+                    this.menu = Some(OpenMenu {
+                        kind: MenuKind::Room(id_menu.clone()),
+                        position: ev.position,
+                    });
                     cx.notify();
                 }),
             )
@@ -313,10 +488,20 @@ impl AppView {
                         div()
                             .truncate()
                             .text_color(t.text)
-                            .when(unread || r.membership == Membership::Invited, |d| d.font_weight(FontWeight::BOLD))
+                            .when(unread || r.membership == Membership::Invited, |d| {
+                                d.font_weight(FontWeight::BOLD)
+                            })
                             .child(r.name.clone()),
                     )
-                    .when_some(preview, |d, p| d.child(div().truncate().text_xs().text_color(t.text_muted).child(p.replace('\n', " ")))),
+                    .when_some(preview, |d, p| {
+                        d.child(
+                            div()
+                                .truncate()
+                                .text_xs()
+                                .text_color(t.text_muted)
+                                .child(p.replace('\n', " ")),
+                        )
+                    }),
             )
             .when_some(call_count, |d, n| {
                 d.child(
@@ -337,8 +522,13 @@ impl AppView {
                 )
             })
             .when(self.settings.sidebar.show_unread_badge, |d| {
-                d.when(r.unread_notifications > 0, |d| d.child(badge(r.unread_notifications, r.unread_mentions > 0, t)))
-                    .when(r.unread_notifications == 0 && (r.marked_unread || r.unread_messages > 0), |d| d.child(widgets::dot(t)))
+                d.when(r.unread_notifications > 0, |d| {
+                    d.child(badge(r.unread_notifications, r.unread_mentions > 0, t))
+                })
+                .when(
+                    r.unread_notifications == 0 && (r.marked_unread || r.unread_messages > 0),
+                    |d| d.child(widgets::dot(t)),
+                )
             })
             .child(
                 div()
@@ -352,7 +542,10 @@ impl AppView {
                         let id = r.room_id.clone();
                         cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                             cx.stop_propagation();
-                            this.menu = Some(OpenMenu { kind: MenuKind::Room(id.clone()), position: ev.position() });
+                            this.menu = Some(OpenMenu {
+                                kind: MenuKind::Room(id.clone()),
+                                position: ev.position(),
+                            });
                             cx.notify();
                         })
                     })
@@ -363,7 +556,11 @@ impl AppView {
 
     // ---------------- 部屋（ヘッダー＋タイムライン＋入力欄） ----------------
 
-    fn render_room_area(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_room_area(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let t = cx.global::<Theme>().clone();
         let Some(room) = self.current_room().cloned() else {
             return div()
@@ -374,11 +571,20 @@ impl AppView {
                 .justify_center()
                 .gap_3()
                 .child(crate::login::logo_mark(px(72.), &t))
-                .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(match &self.account {
-                    Some(a) => tf!("ようこそ、{}", "Welcome, {}", a.display_name.clone().unwrap_or_else(|| a.user_id.clone())),
-                    None => t!("ようこそ", "Welcome").into(),
-                }))
-                .child(div().text_color(t.text_muted).child(t!("左の一覧から部屋を選んでください", "Choose a room from the list on the left")))
+                .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(
+                    match &self.account {
+                        Some(a) => tf!(
+                            "ようこそ、{}",
+                            "Welcome, {}",
+                            a.display_name.clone().unwrap_or_else(|| a.user_id.clone())
+                        ),
+                        None => t!("ようこそ", "Welcome").into(),
+                    },
+                ))
+                .child(div().text_color(t.text_muted).child(t!(
+                    "左の一覧から部屋を選んでください",
+                    "Choose a room from the list on the left"
+                )))
                 .into_any_element();
         };
         let header = self.render_room_header(&room, &t, cx);
@@ -405,20 +611,32 @@ impl AppView {
             .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(t.accent.opacity(0.08)))
             .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, _| {
                 for p in paths.paths() {
-                    this.core.send(Command::SendFile { room_id: drop_room.clone(), path: p.clone() });
+                    this.core.send(Command::SendFile {
+                        room_id: drop_room.clone(),
+                        path: p.clone(),
+                    });
                 }
             }))
             .child(header)
-            .when(self.call_ui.active() && self.call_ui.minimized, |d| d.child(self.render_call_banner(&cx.global::<Theme>().clone(), cx)))
+            .when(self.call_ui.active() && self.call_ui.minimized, |d| {
+                d.child(self.render_call_banner(&cx.global::<Theme>().clone(), cx))
+            })
             .child(body)
             .into_any_element()
     }
 
-    fn render_room_header(&self, room: &RoomSummary, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_room_header(
+        &self,
+        room: &RoomSummary,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let details = self.room_details.get(&room.room_id);
         let topic = details.and_then(|d| d.topic.clone());
         let call_count = self.room_calls.get(&room.room_id).copied().unwrap_or(0);
-        let ongoing = (call_count > 0 || room.has_active_call) && !(self.call_ui.active() && self.call_ui.room_id.as_deref() == Some(room.room_id.as_str()));
+        let ongoing = (call_count > 0 || room.has_active_call)
+            && !(self.call_ui.active()
+                && self.call_ui.room_id.as_deref() == Some(room.room_id.as_str()));
         let rid = room.room_id.clone();
         let rid2 = room.room_id.clone();
         div()
@@ -430,7 +648,11 @@ impl AppView {
             .px_4()
             .border_b_1()
             .border_color(t.border)
-            .child(avatar(&room.name, self.media_image(&room.avatar, Some((96, 96))), px(32.)))
+            .child(avatar(
+                &room.name,
+                self.media_image(&room.avatar, Some((96, 96))),
+                px(32.),
+            ))
             .child(
                 div()
                     .flex()
@@ -442,28 +664,64 @@ impl AppView {
                             .flex()
                             .items_center()
                             .gap_1p5()
-                            .child(div().font_weight(FontWeight::SEMIBOLD).truncate().child(room.name.clone()))
-                            .when(room.is_encrypted, |d| d.child(icon(Icon::Lock, px(13.), t.text_muted))),
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .truncate()
+                                    .child(room.name.clone()),
+                            )
+                            .when(room.is_encrypted, |d| {
+                                d.child(icon(Icon::Lock, px(13.), t.text_muted))
+                            }),
                     )
-                    .when_some(topic, |d, tp| d.child(div().text_xs().text_color(t.text_muted).truncate().child(tp.replace('\n', " ")))),
+                    .when_some(topic, |d, tp| {
+                        d.child(
+                            div()
+                                .text_xs()
+                                .text_color(t.text_muted)
+                                .truncate()
+                                .child(tp.replace('\n', " ")),
+                        )
+                    }),
             )
             .when(ongoing, |d| {
                 let rid = room.room_id.clone();
                 d.child(
-                    widgets::button("join-call", if call_count > 0 { tf!("通話に参加（{call_count}人）", "Join call ({call_count})") } else { t!("通話に参加", "Join call").into() }, widgets::ButtonKind::Primary, t)
-                        .h(px(30.))
-                        .on_click(cx.listener(move |this, _, _, cx| this.start_call(rid.clone(), false, cx))),
+                    widgets::button(
+                        "join-call",
+                        if call_count > 0 {
+                            tf!("通話に参加（{call_count}人）", "Join call ({call_count})")
+                        } else {
+                            t!("通話に参加", "Join call").into()
+                        },
+                        widgets::ButtonKind::Primary,
+                        t,
+                    )
+                    .h(px(30.))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.start_call(rid.clone(), false, cx)),
+                    ),
                 )
             })
             // 右上：電話・情報
-            .child(icon_button("header-call", Icon::Phone, t!("通話を開始", "Start call"), t).on_click(cx.listener(move |this, _, _, cx| {
-                if this.call_ui.active() && this.call_ui.room_id.as_deref() == Some(rid.as_str()) {
-                    this.call_ui.minimized = false;
-                    cx.notify();
-                } else {
-                    this.start_call(rid.clone(), false, cx);
-                }
-            })))
+            .child(
+                icon_button(
+                    "header-call",
+                    Icon::Phone,
+                    t!("通話を開始", "Start call"),
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if this.call_ui.active()
+                        && this.call_ui.room_id.as_deref() == Some(rid.as_str())
+                    {
+                        this.call_ui.minimized = false;
+                        cx.notify();
+                    } else {
+                        this.start_call(rid.clone(), false, cx);
+                    }
+                })),
+            )
             .child(
                 icon_button("header-info", Icon::Info, t!("部屋の情報", "Room info"), t)
                     .when(self.show_info, |d| d.bg(t.selected))
@@ -477,7 +735,12 @@ impl AppView {
             )
     }
 
-    fn render_invite(&self, room: &RoomSummary, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_invite(
+        &self,
+        room: &RoomSummary,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let a = room.room_id.clone();
         let b = room.room_id.clone();
         div()
@@ -487,21 +750,50 @@ impl AppView {
             .items_center()
             .justify_center()
             .gap_4()
-            .child(avatar(&room.name, self.media_image(&room.avatar, Some((96, 96))), px(80.)))
-            .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(room.name.clone()))
-            .child(div().text_color(t.text_muted).child(tf!("{} さんから招待されています", "{} invited you", room.inviter.clone().unwrap_or_default())))
+            .child(avatar(
+                &room.name,
+                self.media_image(&room.avatar, Some((96, 96))),
+                px(80.),
+            ))
+            .child(
+                div()
+                    .text_xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(room.name.clone()),
+            )
+            .child(div().text_color(t.text_muted).child(tf!(
+                "{} さんから招待されています",
+                "{} invited you",
+                room.inviter.clone().unwrap_or_default()
+            )))
             .child(
                 div()
                     .flex()
                     .gap_3()
-                    .child(widgets::button("reject", t!("拒否", "Decline"), widgets::ButtonKind::Secondary, t).on_click(cx.listener(move |this, _, _, cx| {
-                        this.core.send(Command::RejectInvite(a.clone()));
-                        cx.notify();
-                    })))
-                    .child(widgets::button("accept", t!("参加する", "Join"), widgets::ButtonKind::Primary, t).on_click(cx.listener(move |this, _, _, cx| {
-                        this.core.send(Command::AcceptInvite(b.clone()));
-                        cx.notify();
-                    }))),
+                    .child(
+                        widgets::button(
+                            "reject",
+                            t!("拒否", "Decline"),
+                            widgets::ButtonKind::Secondary,
+                            t,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.core.send(Command::RejectInvite(a.clone()));
+                            cx.notify();
+                        })),
+                    )
+                    .child(
+                        widgets::button(
+                            "accept",
+                            t!("参加する", "Join"),
+                            widgets::ButtonKind::Primary,
+                            t,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.core.send(Command::AcceptInvite(b.clone()));
+                            cx.notify();
+                        })),
+                    ),
             )
     }
 
@@ -510,17 +802,42 @@ impl AppView {
         let text = match users.len() {
             0 => String::new(),
             1 => tf!("{} が入力中…", "{} is typing…", users[0]),
-            2 => tf!("{} と {} が入力中…", "{} and {} are typing…", users[0], users[1]),
+            2 => tf!(
+                "{} と {} が入力中…",
+                "{} and {} are typing…",
+                users[0],
+                users[1]
+            ),
             n => tf!("{} 人が入力中…", "{} people are typing…", n),
         };
-        div().h(px(18.)).px_5().text_xs().text_color(t.text_muted).child(text)
+        div()
+            .h(px(18.))
+            .px_5()
+            .text_xs()
+            .text_color(t.text_muted)
+            .child(text)
     }
 
-    fn render_composer(&mut self, room: &RoomSummary, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_composer(
+        &mut self,
+        room: &RoomSummary,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let banner = if let Some(m) = &self.editing {
-            Some((Icon::Edit, t!("メッセージを編集中", "Editing message").to_string(), m.plain_body.clone()))
+            Some((
+                Icon::Edit,
+                t!("メッセージを編集中", "Editing message").to_string(),
+                m.plain_body.clone(),
+            ))
         } else {
-            self.reply_to.as_ref().map(|m| (Icon::Reply, tf!("{} に返信", "Replying to {}", m.sender_name), m.plain_body.clone()))
+            self.reply_to.as_ref().map(|m| {
+                (
+                    Icon::Reply,
+                    tf!("{} に返信", "Replying to {}", m.sender_name),
+                    m.plain_body.clone(),
+                )
+            })
         };
         let suggestions = self.composer_suggestions(room, cx);
         let can_send = !self.inputs.composer.read(cx).text().trim().is_empty();
@@ -530,7 +847,19 @@ impl AppView {
             .pb_4()
             .relative()
             .when(!suggestions.is_empty(), |d| {
-                let mut list = div().absolute().bottom(px(64.)).left(px(16.)).right(px(16.)).flex().flex_col().p_1().rounded_lg().bg(t.surface).border_1().border_color(t.border).shadow_lg();
+                let mut list = div()
+                    .absolute()
+                    .bottom(px(64.))
+                    .left(px(16.))
+                    .right(px(16.))
+                    .flex()
+                    .flex_col()
+                    .p_1()
+                    .rounded_lg()
+                    .bg(t.surface)
+                    .border_1()
+                    .border_color(t.border)
+                    .shadow_lg();
                 for (i, (label, insert)) in suggestions.into_iter().enumerate() {
                     list = list.child(
                         div()
@@ -565,14 +894,31 @@ impl AppView {
                         .rounded_lg()
                         .bg(t.surface)
                         .child(icon(ic, px(16.), t.accent))
-                        .child(div().flex().flex_col().flex_1().min_w_0().child(div().text_xs().text_color(t.accent).child(title)).child(div().text_xs().text_color(t.text_muted).truncate().child(body)))
-                        .child(icon_button("cancel-reply", Icon::Close, t!("キャンセル", "Cancel"), t).on_click(cx.listener(|this, _, _, cx| {
-                            if this.editing.take().is_some() {
-                                this.inputs.composer.update(cx, |i, cx| i.clear(cx));
-                            }
-                            this.reply_to = None;
-                            cx.notify();
-                        }))),
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().text_xs().text_color(t.accent).child(title))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(t.text_muted)
+                                        .truncate()
+                                        .child(body),
+                                ),
+                        )
+                        .child(
+                            icon_button("cancel-reply", Icon::Close, t!("キャンセル", "Cancel"), t)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if this.editing.take().is_some() {
+                                        this.inputs.composer.update(cx, |i, cx| i.clear(cx));
+                                    }
+                                    this.reply_to = None;
+                                    cx.notify();
+                                })),
+                        ),
                 )
             })
             .child(
@@ -587,12 +933,35 @@ impl AppView {
                     .bg(t.input_bg)
                     .border_1()
                     .border_color(t.border)
-                    .child(div().id("composer-scroll").flex_1().min_w_0().py_1p5().max_h(px(200.)).overflow_y_scroll().child(self.inputs.composer.clone()))
-                    // 右側にクリップと紙飛行機
-                    .child(icon_button("attach", Icon::Paperclip, t!("ファイルを添付", "Attach a file"), t).on_click(cx.listener(|this, _, _, cx| this.pick_and_send_files(cx))))
                     .child(
-                        widgets::icon_button_colored("send", Icon::Send, t!("送信", "Send"), t, if can_send { t.accent } else { t.text_faint })
-                            .on_click(cx.listener(|this, _, _, cx| this.send_composer(cx))),
+                        div()
+                            .id("composer-scroll")
+                            .flex_1()
+                            .min_w_0()
+                            .py_1p5()
+                            .max_h(px(200.))
+                            .overflow_y_scroll()
+                            .child(self.inputs.composer.clone()),
+                    )
+                    // 右側にクリップと紙飛行機
+                    .child(
+                        icon_button(
+                            "attach",
+                            Icon::Paperclip,
+                            t!("ファイルを添付", "Attach a file"),
+                            t,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.pick_and_send_files(cx))),
+                    )
+                    .child(
+                        widgets::icon_button_colored(
+                            "send",
+                            Icon::Send,
+                            t!("送信", "Send"),
+                            t,
+                            if can_send { t.accent } else { t.text_faint },
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.send_composer(cx))),
                     ),
             )
     }
@@ -610,31 +979,67 @@ impl AppView {
                 .members
                 .iter()
                 .filter(|m| m.membership == Membership::Joined)
-                .filter(|m| m.display_name.to_lowercase().contains(&q) || m.user_id.to_lowercase().contains(&q))
+                .filter(|m| {
+                    m.display_name.to_lowercase().contains(&q)
+                        || m.user_id.to_lowercase().contains(&q)
+                })
                 .take(6)
-                .map(|m| (format!("{}  {}", m.display_name, m.user_id), m.user_id.clone()))
+                .map(|m| {
+                    (
+                        format!("{}  {}", m.display_name, m.user_id),
+                        m.user_id.clone(),
+                    )
+                })
                 .collect();
         }
         if self.settings.preferences.emoji_suggestions
             && let Some(q) = word.strip_prefix(':')
             && q.len() >= 2
         {
-            return crate::emoji::search(q).into_iter().take(6).map(|(code, e)| (format!("{e}  :{code}:"), e.to_string())).collect();
+            return crate::emoji::search(q)
+                .into_iter()
+                .take(6)
+                .map(|(code, e)| (format!("{e}  :{code}:"), e.to_string()))
+                .collect();
         }
         Vec::new()
     }
 
-    pub fn render_timeline_public(&mut self, room: &RoomSummary, t: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub fn render_timeline_public(
+        &mut self,
+        room: &RoomSummary,
+        t: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         self.render_timeline(room, t, window, cx).into_any_element()
     }
 
-    pub fn render_composer_public(&mut self, room: &RoomSummary, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    pub fn render_composer_public(
+        &mut self,
+        room: &RoomSummary,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         self.render_composer(room, t, cx).into_any_element()
     }
 
-    fn render_timeline(&mut self, room: &RoomSummary, t: &Theme, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_timeline(
+        &mut self,
+        room: &RoomSummary,
+        t: &Theme,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let Some(snap) = self.timelines.get(&room.room_id).cloned() else {
-            return div().flex_1().flex().items_center().justify_center().text_color(t.text_muted).child(t!("読み込み中…", "Loading…")).into_any_element();
+            return div()
+                .flex_1()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(t.text_muted)
+                .child(t!("読み込み中…", "Loading…"))
+                .into_any_element();
         };
         let view = cx.entity();
         let entries = snap.entries.clone();
@@ -645,13 +1050,25 @@ impl AppView {
         let t = t.clone();
         list(self.timeline_list.clone(), move |ix, window, cx| {
             // 先頭付近が見えたら過去ログを読む
-            if ix < 3 && !reached_start && last_request.get().is_none_or(|i| i.elapsed().as_millis() > 1500) {
+            if ix < 3
+                && !reached_start
+                && last_request
+                    .get()
+                    .is_none_or(|i| i.elapsed().as_millis() > 1500)
+            {
                 last_request.set(Some(Instant::now()));
-                core.send(Command::PaginateBack { room_id: room_id.clone() });
+                core.send(Command::PaginateBack {
+                    room_id: room_id.clone(),
+                });
             }
-            let Some(entry) = entries.get(ix) else { return div().into_any_element() };
+            let Some(entry) = entries.get(ix) else {
+                return div().into_any_element();
+            };
             let prev = if ix > 0 { entries.get(ix - 1) } else { None };
-            div().w_full().child(render_entry(&view, entry, prev, &room_id, &t, window, cx)).into_any_element()
+            div()
+                .w_full()
+                .child(render_entry(&view, entry, prev, &room_id, &t, window, cx))
+                .into_any_element()
         })
         .flex_1()
         .size_full()
@@ -661,18 +1078,36 @@ impl AppView {
 
 // ---------------- タイムラインの各項目 ----------------
 
-fn render_entry(view: &Entity<AppView>, entry: &TimelineEntry, prev: Option<&TimelineEntry>, room_id: &str, t: &Theme, _window: &mut Window, cx: &mut App) -> AnyElement {
+fn render_entry(
+    view: &Entity<AppView>,
+    entry: &TimelineEntry,
+    prev: Option<&TimelineEntry>,
+    room_id: &str,
+    t: &Theme,
+    _window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
     let this = view.read(cx);
     match entry {
         TimelineEntry::Message(m) => {
             let grouped = matches!(prev, Some(TimelineEntry::Message(p)) if p.sender == m.sender && m.timestamp.saturating_sub(p.timestamp) < 5 * 60 * 1000);
             render_message(view, this, m, grouped, room_id, t)
         }
-        TimelineEntry::State { text, is_membership, .. } => {
+        TimelineEntry::State {
+            text,
+            is_membership,
+            ..
+        } => {
             if *is_membership && !this.settings.preferences.show_join_leave {
                 return div().into_any_element();
             }
-            div().px_6().py_1().flex().justify_center().child(div().text_xs().text_color(t.text_muted).child(text.clone())).into_any_element()
+            div()
+                .px_6()
+                .py_1()
+                .flex()
+                .justify_center()
+                .child(div().text_xs().text_color(t.text_muted).child(text.clone()))
+                .into_any_element()
         }
         TimelineEntry::DateDivider { timestamp, .. } => div()
             .flex()
@@ -681,7 +1116,13 @@ fn render_entry(view: &Entity<AppView>, entry: &TimelineEntry, prev: Option<&Tim
             .px_6()
             .py_2()
             .child(div().flex_1().h(px(1.)).bg(t.border))
-            .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(t.text_muted).child(widgets::format_date(*timestamp)))
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(t.text_muted)
+                    .child(widgets::format_date(*timestamp)),
+            )
             .child(div().flex_1().h(px(1.)).bg(t.border))
             .into_any_element(),
         TimelineEntry::ReadMarker => div()
@@ -691,7 +1132,12 @@ fn render_entry(view: &Entity<AppView>, entry: &TimelineEntry, prev: Option<&Tim
             .px_6()
             .py_1()
             .child(div().flex_1().h(px(1.)).bg(t.danger.opacity(0.6)))
-            .child(div().text_xs().text_color(t.danger).child(t!("ここから未読", "New messages")))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(t.danger)
+                    .child(t!("ここから未読", "New messages")),
+            )
             .into_any_element(),
         TimelineEntry::TimelineStart => div()
             .px_6()
@@ -700,12 +1146,22 @@ fn render_entry(view: &Entity<AppView>, entry: &TimelineEntry, prev: Option<&Tim
             .flex_col()
             .items_center()
             .gap_1()
-            .child(div().text_sm().text_color(t.text_muted).child(t!("ここが会話の始まりです", "This is the beginning of the conversation")))
+            .child(div().text_sm().text_color(t.text_muted).child(t!(
+                "ここが会話の始まりです",
+                "This is the beginning of the conversation"
+            )))
             .into_any_element(),
-        TimelineEntry::Call { sender_name, timestamp, .. } => {
+        TimelineEntry::Call {
+            sender_name,
+            timestamp,
+            ..
+        } => {
             let rid = room_id.to_string();
             let v = view.clone();
-            let active_here = this.call_ui.active() && this.call_ui.room_id.as_deref() == Some(room_id);
+            let active_here =
+                this.call_ui.active() && this.call_ui.room_id.as_deref() == Some(room_id);
+            // 「参加」は通話が続いているときだけ出す
+            let ongoing = this.room_calls.get(room_id).copied().unwrap_or(0) > 0;
             div()
                 .px_6()
                 .py_1p5()
@@ -722,9 +1178,18 @@ fn render_entry(view: &Entity<AppView>, entry: &TimelineEntry, prev: Option<&Tim
                         .bg(t.surface)
                         .text_sm()
                         .child(icon(Icon::Phone, px(14.), t.accent))
-                        .child(tf!("{sender_name} が通話を開始しました", "{sender_name} started a call"))
-                        .child(div().text_xs().text_color(t.text_muted).child(widgets::format_time(*timestamp, this.settings.appearance.time_format == plkj_core::settings::TimeFormat::H12)))
-                        .when(!active_here, |d| {
+                        .child(tf!(
+                            "{sender_name} が通話を開始しました",
+                            "{sender_name} started a call"
+                        ))
+                        .child(div().text_xs().text_color(t.text_muted).child(
+                            widgets::format_time(
+                                *timestamp,
+                                this.settings.appearance.time_format
+                                    == plkj_core::settings::TimeFormat::H12,
+                            ),
+                        ))
+                        .when(!active_here && ongoing, |d| {
                             d.child(
                                 div()
                                     .id("timeline-join-call")
@@ -733,7 +1198,11 @@ fn render_entry(view: &Entity<AppView>, entry: &TimelineEntry, prev: Option<&Tim
                                     .text_color(t.accent)
                                     .cursor_pointer()
                                     .hover(|s| s.bg(t.hover))
-                                    .on_click(move |_, _, cx| v.update(cx, |this, cx| this.start_call(rid.clone(), false, cx)))
+                                    .on_click(move |_, _, cx| {
+                                        v.update(cx, |this, cx| {
+                                            this.start_call(rid.clone(), false, cx)
+                                        })
+                                    })
                                     .child(t!("参加", "Join")),
                             )
                         }),
@@ -744,7 +1213,14 @@ fn render_entry(view: &Entity<AppView>, entry: &TimelineEntry, prev: Option<&Tim
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_message(view: &Entity<AppView>, this: &AppView, m: &MessageItem, grouped: bool, room_id: &str, t: &Theme) -> AnyElement {
+fn render_message(
+    view: &Entity<AppView>,
+    this: &AppView,
+    m: &MessageItem,
+    grouped: bool,
+    room_id: &str,
+    t: &Theme,
+) -> AnyElement {
     let layout = this.settings.appearance.layout;
     let h12 = this.settings.appearance.time_format == plkj_core::settings::TimeFormat::H12;
     let time = widgets::format_time(m.timestamp, h12);
@@ -756,19 +1232,49 @@ fn render_message(view: &Entity<AppView>, this: &AppView, m: &MessageItem, group
         .gap_1()
         .when_some(m.reply_to.clone(), |d, r| d.child(reply_quote(&r, t)))
         .child(body)
-        .when(this.settings.preferences.link_previews, |d| d.children(m.links.first().and_then(|u| this.link_previews.get(u).cloned().flatten()).map(|p| link_card(view, &p, t))))
+        .when(this.settings.preferences.link_previews, |d| {
+            d.children(
+                m.links
+                    .first()
+                    .and_then(|u| this.link_previews.get(u).cloned().flatten())
+                    .map(|p| link_card(view, &p, t)),
+            )
+        })
         .child(reactions)
-        .when(m.send_state == SendState::Failed, |d| d.child(failed_row(view, m, room_id, t)));
+        .when(m.send_state == SendState::Failed, |d| {
+            d.child(failed_row(view, m, room_id, t))
+        });
     let toolbar = message_toolbar(view, this, m, room_id, t);
     let receipts = if this.settings.preferences.show_read_receipts && !m.read_by.is_empty() {
         let mut row = div().flex().flex_none().gap(px(-4.)).items_center();
         for u in m.read_by.iter().take(4) {
-            row = row.child(avatar(&this.display_name_in_room(room_id, u), None, px(14.)));
+            row = row.child(avatar(
+                &this.display_name_in_room(room_id, u),
+                None,
+                px(14.),
+            ));
         }
         if m.read_by.len() > 4 {
-            row = row.child(div().pl_1().text_xs().text_color(t.text_faint).child(format!("+{}", m.read_by.len() - 4)));
+            row = row.child(
+                div()
+                    .pl_1()
+                    .text_xs()
+                    .text_color(t.text_faint)
+                    .child(format!("+{}", m.read_by.len() - 4)),
+            );
         }
-        Some(row.id(SharedString::from(format!("rr-{}", m.id))).tooltip(tooltip(tf!("既読: {}", "Read by: {}", m.read_by.iter().map(|u| this.display_name_in_room(room_id, u)).collect::<Vec<_>>().join(", ")))))
+        Some(
+            row.id(SharedString::from(format!("rr-{}", m.id)))
+                .tooltip(tooltip(tf!(
+                    "既読: {}",
+                    "Read by: {}",
+                    m.read_by
+                        .iter()
+                        .map(|u| this.display_name_in_room(room_id, u))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))),
+        )
     } else {
         None
     };
@@ -777,7 +1283,11 @@ fn render_message(view: &Entity<AppView>, this: &AppView, m: &MessageItem, group
         _ => None,
     };
     let shield = m.shield_warning.clone().map(|w| {
-        div().id(SharedString::from(format!("shield-{}", m.id))).tooltip(tooltip(w)).child(icon(Icon::ShieldAlert, px(14.), t.warning)).into_any_element()
+        div()
+            .id(SharedString::from(format!("shield-{}", m.id)))
+            .tooltip(tooltip(w))
+            .child(icon(Icon::ShieldAlert, px(14.), t.warning))
+            .into_any_element()
     });
     let sender_color = crate::theme::avatar_color(&m.sender);
     let sender_avatar = this.media_image(&m.sender_avatar, Some((96, 96)));
@@ -786,7 +1296,9 @@ fn render_message(view: &Entity<AppView>, this: &AppView, m: &MessageItem, group
         .group("msg")
         .relative()
         .px_4()
-        .when(m.highlighted, |d| d.bg(t.mention_bg).border_l_2().border_color(t.accent))
+        .when(m.highlighted, |d| {
+            d.bg(t.mention_bg).border_l_2().border_color(t.accent)
+        })
         .hover(|s| s.bg(t.surface.opacity(0.6)));
 
     let el = match layout {
@@ -795,8 +1307,24 @@ fn render_message(view: &Entity<AppView>, this: &AppView, m: &MessageItem, group
             .flex()
             .items_start()
             .gap_2()
-            .child(div().w(px(48.)).flex_none().text_xs().text_color(t.text_faint).pt_0p5().child(time))
-            .child(div().w(px(110.)).flex_none().truncate().text_color(sender_color).font_weight(FontWeight::SEMIBOLD).child(m.sender_name.clone()))
+            .child(
+                div()
+                    .w(px(48.))
+                    .flex_none()
+                    .text_xs()
+                    .text_color(t.text_faint)
+                    .pt_0p5()
+                    .child(time),
+            )
+            .child(
+                div()
+                    .w(px(110.))
+                    .flex_none()
+                    .truncate()
+                    .text_color(sender_color)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(m.sender_name.clone()),
+            )
             .child(div().flex_1().min_w_0().child(extras))
             .children(shield)
             .children(status)
@@ -808,16 +1336,48 @@ fn render_message(view: &Entity<AppView>, this: &AppView, m: &MessageItem, group
                 .when(own, |d| d.flex_row_reverse())
                 .items_end()
                 .gap_2()
-                .child(if own || grouped { div().w(px(32.)).flex_none().into_any_element() } else { avatar(&m.sender_name, sender_avatar, px(32.)) })
+                .child(if own || grouped {
+                    div().w(px(32.)).flex_none().into_any_element()
+                } else {
+                    avatar(&m.sender_name, sender_avatar, px(32.))
+                })
                 .child(
                     div()
                         .max_w(gpui::relative(0.75))
                         .flex()
                         .flex_col()
                         .when(own, |d| d.items_end())
-                        .when(!own && !grouped, |d| d.child(div().text_xs().text_color(sender_color).font_weight(FontWeight::SEMIBOLD).pb_0p5().child(m.sender_name.clone())))
-                        .child(div().px_3().py_2().rounded_xl().bg(if own { t.bubble_own } else { t.bubble_other }).child(extras))
-                        .child(div().flex().items_center().gap_1().pt_0p5().text_xs().text_color(t.text_faint).children(shield).children(status).child(time).when(m.edited, |d| d.child(t!("（編集済み）", "(edited)")))),
+                        .when(!own && !grouped, |d| {
+                            d.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(sender_color)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .pb_0p5()
+                                    .child(m.sender_name.clone()),
+                            )
+                        })
+                        .child(
+                            div()
+                                .px_3()
+                                .py_2()
+                                .rounded_xl()
+                                .bg(if own { t.bubble_own } else { t.bubble_other })
+                                .child(extras),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .pt_0p5()
+                                .text_xs()
+                                .text_color(t.text_faint)
+                                .children(shield)
+                                .children(status)
+                                .child(time)
+                                .when(m.edited, |d| d.child(t!("（編集済み）", "(edited)"))),
+                        ),
                 )
                 .children(receipts)
         }
@@ -828,7 +1388,16 @@ fn render_message(view: &Entity<AppView>, this: &AppView, m: &MessageItem, group
             .items_start()
             .gap_3()
             .child(if grouped {
-                div().w(px(36.)).flex_none().pt_0p5().text_xs().text_color(t.text_faint).invisible().group_hover("msg", |s| s.visible()).child(time.clone()).into_any_element()
+                div()
+                    .w(px(36.))
+                    .flex_none()
+                    .pt_0p5()
+                    .text_xs()
+                    .text_color(t.text_faint)
+                    .invisible()
+                    .group_hover("msg", |s| s.visible())
+                    .child(time.clone())
+                    .into_any_element()
             } else {
                 avatar(&m.sender_name, sender_avatar, px(36.))
             })
@@ -844,12 +1413,26 @@ fn render_message(view: &Entity<AppView>, this: &AppView, m: &MessageItem, group
                                 .flex()
                                 .items_baseline()
                                 .gap_2()
-                                .child(div().font_weight(FontWeight::SEMIBOLD).text_color(sender_color).child(m.sender_name.clone()))
-                                .child(div().text_xs().text_color(t.text_faint).child(time.clone())),
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(sender_color)
+                                        .child(m.sender_name.clone()),
+                                )
+                                .child(
+                                    div().text_xs().text_color(t.text_faint).child(time.clone()),
+                                ),
                         )
                     })
                     .child(extras)
-                    .when(m.edited, |d| d.child(div().text_xs().text_color(t.text_faint).child(t!("（編集済み）", "(edited)")))),
+                    .when(m.edited, |d| {
+                        d.child(
+                            div()
+                                .text_xs()
+                                .text_color(t.text_faint)
+                                .child(t!("（編集済み）", "(edited)")),
+                        )
+                    }),
             )
             .children(shield)
             .children(status)
@@ -858,7 +1441,13 @@ fn render_message(view: &Entity<AppView>, this: &AppView, m: &MessageItem, group
     el.child(toolbar).into_any_element()
 }
 
-fn message_toolbar(view: &Entity<AppView>, this: &AppView, m: &MessageItem, room_id: &str, t: &Theme) -> impl IntoElement + use<> {
+fn message_toolbar(
+    view: &Entity<AppView>,
+    this: &AppView,
+    m: &MessageItem,
+    room_id: &str,
+    t: &Theme,
+) -> impl IntoElement + use<> {
     let can_act = m.event_id.is_some();
     let own = m.is_own;
     let mut bar = div()
@@ -876,49 +1465,118 @@ fn message_toolbar(view: &Entity<AppView>, this: &AppView, m: &MessageItem, room
         .invisible()
         .group_hover("msg", |s| s.visible());
     if can_act {
-        let (v, rid, iid, eid) = (view.clone(), room_id.to_string(), m.id.clone(), m.event_id.clone());
-        bar = bar.child(icon_button(SharedString::from(format!("react-{}", m.id)), Icon::Smile, t!("リアクション", "Reactions"), t).on_click(move |_, window, cx| {
-            let modal = Modal::EmojiPicker { room_id: rid.clone(), item_id: iid.clone(), event_id: eid.clone() };
-            v.update(cx, |this, cx| this.open_modal(modal, window, cx));
-        }));
+        let (v, rid, iid, eid) = (
+            view.clone(),
+            room_id.to_string(),
+            m.id.clone(),
+            m.event_id.clone(),
+        );
+        bar = bar.child(
+            icon_button(
+                SharedString::from(format!("react-{}", m.id)),
+                Icon::Smile,
+                t!("リアクション", "Reactions"),
+                t,
+            )
+            .on_click(move |_, window, cx| {
+                let modal = Modal::EmojiPicker {
+                    room_id: rid.clone(),
+                    item_id: iid.clone(),
+                    event_id: eid.clone(),
+                };
+                v.update(cx, |this, cx| this.open_modal(modal, window, cx));
+            }),
+        );
         let (v, item) = (view.clone(), m.clone());
-        bar = bar.child(icon_button(SharedString::from(format!("reply-{}", m.id)), Icon::Reply, t!("返信", "Reply"), t).on_click(move |_, window, cx| {
-            let item = item.clone();
-            v.update(cx, |this, cx| {
-                this.editing = None;
-                this.reply_to = Some(item);
-                this.inputs.composer.update(cx, |i, cx| i.focus(window, cx));
-                cx.notify();
-            });
-        }));
+        bar = bar.child(
+            icon_button(
+                SharedString::from(format!("reply-{}", m.id)),
+                Icon::Reply,
+                t!("返信", "Reply"),
+                t,
+            )
+            .on_click(move |_, window, cx| {
+                let item = item.clone();
+                v.update(cx, |this, cx| {
+                    this.editing = None;
+                    this.reply_to = Some(item);
+                    this.inputs.composer.update(cx, |i, cx| i.focus(window, cx));
+                    cx.notify();
+                });
+            }),
+        );
     }
     if own && m.editable {
         let (v, item) = (view.clone(), m.clone());
-        bar = bar.child(icon_button(SharedString::from(format!("edit-{}", m.id)), Icon::Edit, t!("編集", "Edit"), t).on_click(move |_, window, cx| {
-            let item = item.clone();
-            v.update(cx, |this, cx| this.begin_edit(item, window, cx));
-        }));
+        bar = bar.child(
+            icon_button(
+                SharedString::from(format!("edit-{}", m.id)),
+                Icon::Edit,
+                t!("編集", "Edit"),
+                t,
+            )
+            .on_click(move |_, window, cx| {
+                let item = item.clone();
+                v.update(cx, |this, cx| this.begin_edit(item, window, cx));
+            }),
+        );
     }
     if own && m.body != MessageBody::Redacted {
-        let (v, rid, iid, eid) = (view.clone(), room_id.to_string(), m.id.clone(), m.event_id.clone());
-        bar = bar.child(icon_button(SharedString::from(format!("del-{}", m.id)), Icon::Trash, t!("削除", "Delete"), t).on_click(move |_, window, cx| {
-            let modal = Modal::ConfirmRedact { room_id: rid.clone(), item_id: iid.clone(), event_id: eid.clone() };
-            v.update(cx, |this, cx| this.open_modal(modal, window, cx));
-        }));
+        let (v, rid, iid, eid) = (
+            view.clone(),
+            room_id.to_string(),
+            m.id.clone(),
+            m.event_id.clone(),
+        );
+        bar = bar.child(
+            icon_button(
+                SharedString::from(format!("del-{}", m.id)),
+                Icon::Trash,
+                t!("削除", "Delete"),
+                t,
+            )
+            .on_click(move |_, window, cx| {
+                let modal = Modal::ConfirmRedact {
+                    room_id: rid.clone(),
+                    item_id: iid.clone(),
+                    event_id: eid.clone(),
+                };
+                v.update(cx, |this, cx| this.open_modal(modal, window, cx));
+            }),
+        );
     }
     let _ = this;
     let (v, rid, item) = (view.clone(), room_id.to_string(), m.clone());
-    bar.child(icon_button(SharedString::from(format!("more-{}", m.id)), Icon::More, t!("その他", "More"), t).on_click(move |ev, _, cx| {
-        let kind = MenuKind::Message { room_id: rid.clone(), item: Box::new(item.clone()) };
-        let pos = ev.position();
-        v.update(cx, |this, cx| {
-            this.menu = Some(OpenMenu { kind, position: pos });
-            cx.notify();
-        });
-    }))
+    bar.child(
+        icon_button(
+            SharedString::from(format!("more-{}", m.id)),
+            Icon::More,
+            t!("その他", "More"),
+            t,
+        )
+        .on_click(move |ev, _, cx| {
+            let kind = MenuKind::Message {
+                room_id: rid.clone(),
+                item: Box::new(item.clone()),
+            };
+            let pos = ev.position();
+            v.update(cx, |this, cx| {
+                this.menu = Some(OpenMenu {
+                    kind,
+                    position: pos,
+                });
+                cx.notify();
+            });
+        }),
+    )
 }
 
-fn failed_row(view: &Entity<AppView>, m: &MessageItem, room_id: &str, t: &Theme) -> impl IntoElement + use<> {
+fn failed_row(
+    view: &Entity<AppView>,
+    m: &MessageItem,
+    room_id: &str,
+    t: &Theme,
+) -> impl IntoElement + use<> {
     let (v1, r1, i1) = (view.clone(), room_id.to_string(), m.id.clone());
     let (v2, r2, i2) = (view.clone(), room_id.to_string(), m.id.clone());
     div()
@@ -942,7 +1600,12 @@ fn failed_row(view: &Entity<AppView>, m: &MessageItem, room_id: &str, t: &Theme)
                 .text_color(t.text)
                 .bg(t.surface)
                 .hover(|s| s.bg(t.hover))
-                .on_click(move |_, _, cx| v1.read(cx).core.send(Command::RetrySend { room_id: r1.clone(), item_id: i1.clone() }))
+                .on_click(move |_, _, cx| {
+                    v1.read(cx).core.send(Command::RetrySend {
+                        room_id: r1.clone(),
+                        item_id: i1.clone(),
+                    })
+                })
                 .child(icon(Icon::Retry, px(12.), t.text))
                 .child(t!("再送", "Retry")),
         )
@@ -959,7 +1622,12 @@ fn failed_row(view: &Entity<AppView>, m: &MessageItem, room_id: &str, t: &Theme)
                 .text_color(t.text)
                 .bg(t.surface)
                 .hover(|s| s.bg(t.hover))
-                .on_click(move |_, _, cx| v2.read(cx).core.send(Command::DiscardSend { room_id: r2.clone(), item_id: i2.clone() }))
+                .on_click(move |_, _, cx| {
+                    v2.read(cx).core.send(Command::DiscardSend {
+                        room_id: r2.clone(),
+                        item_id: i2.clone(),
+                    })
+                })
                 .child(icon(Icon::Trash, px(12.), t.text))
                 .child(t!("破棄", "Discard")),
         )
@@ -973,17 +1641,41 @@ fn reply_quote(r: &ReplyPreview, t: &Theme) -> impl IntoElement + use<> {
         .py_0p5()
         .border_l_2()
         .border_color(t.accent)
-        .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(t.accent).child(r.sender.clone().unwrap_or_default()))
-        .child(div().text_xs().text_color(t.text_muted).truncate().child(r.body.clone().unwrap_or_else(|| t!("（読み込み中）", "(loading)").into()).replace('\n', " ")))
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(t.accent)
+                .child(r.sender.clone().unwrap_or_default()),
+        )
+        .child(
+            div().text_xs().text_color(t.text_muted).truncate().child(
+                r.body
+                    .clone()
+                    .unwrap_or_else(|| t!("（読み込み中）", "(loading)").into())
+                    .replace('\n', " "),
+            ),
+        )
 }
 
-fn render_reactions(view: &Entity<AppView>, m: &MessageItem, room_id: &str, t: &Theme) -> impl IntoElement + use<> {
+fn render_reactions(
+    view: &Entity<AppView>,
+    m: &MessageItem,
+    room_id: &str,
+    t: &Theme,
+) -> impl IntoElement + use<> {
     let mut row = div().flex().flex_wrap().gap_1();
     if m.reactions.is_empty() {
         return row;
     }
     for (i, r) in m.reactions.iter().enumerate() {
-        let (v, rid, iid, eid, key) = (view.clone(), room_id.to_string(), m.id.clone(), m.event_id.clone(), r.key.clone());
+        let (v, rid, iid, eid, key) = (
+            view.clone(),
+            room_id.to_string(),
+            m.id.clone(),
+            m.event_id.clone(),
+            r.key.clone(),
+        );
         row = row.child(
             div()
                 .id(SharedString::from(format!("rx-{}-{i}", m.id)))
@@ -997,15 +1689,36 @@ fn render_reactions(view: &Entity<AppView>, m: &MessageItem, room_id: &str, t: &
                 .text_sm()
                 .cursor_pointer()
                 .border_color(if r.reacted_by_me { t.accent } else { t.border })
-                .bg(if r.reacted_by_me { t.accent.opacity(0.15) } else { t.surface })
+                .bg(if r.reacted_by_me {
+                    t.accent.opacity(0.15)
+                } else {
+                    t.surface
+                })
                 .hover(|s| s.border_color(t.accent))
                 .tooltip(tooltip(r.senders.join(", ")))
-                .on_click(move |_, _, cx| v.read(cx).core.send(Command::ToggleReaction { room_id: rid.clone(), item_id: iid.clone(), event_id: eid.clone(), key: key.clone() }))
+                .on_click(move |_, _, cx| {
+                    v.read(cx).core.send(Command::ToggleReaction {
+                        room_id: rid.clone(),
+                        item_id: iid.clone(),
+                        event_id: eid.clone(),
+                        key: key.clone(),
+                    })
+                })
                 .child(r.key.clone())
-                .child(div().text_xs().text_color(t.text_muted).child(r.count.to_string())),
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(t.text_muted)
+                        .child(r.count.to_string()),
+                ),
         );
     }
-    let (v, rid, iid, eid) = (view.clone(), room_id.to_string(), m.id.clone(), m.event_id.clone());
+    let (v, rid, iid, eid) = (
+        view.clone(),
+        room_id.to_string(),
+        m.id.clone(),
+        m.event_id.clone(),
+    );
     row.child(
         div()
             .id(SharedString::from(format!("rx-add-{}", m.id)))
@@ -1019,7 +1732,11 @@ fn render_reactions(view: &Entity<AppView>, m: &MessageItem, room_id: &str, t: &
             .hover(|s| s.border_color(t.accent))
             .tooltip(tooltip(t!("リアクションを追加", "Add reaction")))
             .on_click(move |_, window, cx| {
-                let modal = Modal::EmojiPicker { room_id: rid.clone(), item_id: iid.clone(), event_id: eid.clone() };
+                let modal = Modal::EmojiPicker {
+                    room_id: rid.clone(),
+                    item_id: iid.clone(),
+                    event_id: eid.clone(),
+                };
                 v.update(cx, |this, cx| this.open_modal(modal, window, cx));
             })
             .child(icon(Icon::Smile, px(14.), t.text_muted)),
@@ -1042,26 +1759,70 @@ fn link_card(view: &Entity<AppView>, p: &LinkPreview, t: &Theme) -> impl IntoEle
         .bg(t.surface)
         .cursor_pointer()
         .on_click(move |_, window, cx| v.update(cx, |this, cx| this.open_link(&url, window, cx)))
-        .when_some(p.site_name.clone(), |d, s| d.child(div().text_xs().text_color(t.text_muted).child(s)))
-        .when_some(p.title.clone(), |d, s| d.child(div().text_sm().font_weight(FontWeight::SEMIBOLD).text_color(t.link).child(s)))
-        .when_some(p.description.clone(), |d, s| d.child(div().text_xs().text_color(t.text_muted).line_clamp(3).child(s)))
+        .when_some(p.site_name.clone(), |d, s| {
+            d.child(div().text_xs().text_color(t.text_muted).child(s))
+        })
+        .when_some(p.title.clone(), |d, s| {
+            d.child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(t.link)
+                    .child(s),
+            )
+        })
+        .when_some(p.description.clone(), |d, s| {
+            d.child(
+                div()
+                    .text_xs()
+                    .text_color(t.text_muted)
+                    .line_clamp(3)
+                    .child(s),
+            )
+        })
 }
 
-fn render_body(view: &Entity<AppView>, this: &AppView, m: &MessageItem, room_id: &str, t: &Theme) -> AnyElement {
+fn render_body(
+    view: &Entity<AppView>,
+    this: &AppView,
+    m: &MessageItem,
+    room_id: &str,
+    t: &Theme,
+) -> AnyElement {
     let max = this.settings.appearance.image_size.max_px();
     match &m.body {
-        MessageBody::Text { rich, emote, notice } => {
+        MessageBody::Text {
+            rich,
+            emote,
+            notice,
+        } => {
             let el = render_rich(view, rich, &m.id, t);
             div()
                 .when(*notice, |d| d.text_color(t.text_muted))
-                .when(*emote, |d| d.flex().gap_1().child(div().font_weight(FontWeight::SEMIBOLD).child(format!("* {}", m.sender_name))))
+                .when(*emote, |d| {
+                    d.flex().gap_1().child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(format!("* {}", m.sender_name)),
+                    )
+                })
                 .child(el)
                 .into_any_element()
         }
-        MessageBody::Image { caption, media, thumbnail, width, height, .. } => {
+        MessageBody::Image {
+            caption,
+            media,
+            thumbnail,
+            width,
+            height,
+            ..
+        } => {
             let src = thumbnail.clone().unwrap_or_else(|| media.clone());
             let (w, h) = fit(*width, *height, max);
-            let state = this.media.get(&crate::media::key(&src, Some((800, 600)))).cloned();
+            let state = this
+                .media
+                .get(&crate::media::key(&src, Some((800, 600))))
+                .cloned();
             let (v, md, name) = (view.clone(), media.clone(), caption.clone());
             div()
                 .flex()
@@ -1077,7 +1838,10 @@ fn render_body(view: &Entity<AppView>, this: &AppView, m: &MessageItem, room_id:
                         .bg(t.surface)
                         .cursor_pointer()
                         .on_click(move |_, window, cx| {
-                            let modal = Modal::ImageView { media: md.clone(), name: name.clone() };
+                            let modal = Modal::ImageView {
+                                media: md.clone(),
+                                name: name.clone(),
+                            };
                             v.update(cx, |this, cx| {
                                 this.request_media(md.clone(), None);
                                 this.open_modal(modal, window, cx)
@@ -1085,15 +1849,33 @@ fn render_body(view: &Entity<AppView>, this: &AppView, m: &MessageItem, room_id:
                         })
                         .child(media_element(state, t)),
                 )
-                .when(!caption.is_empty() && !looks_like_filename(caption), |d| d.child(div().text_sm().child(caption.clone())))
+                .when(!caption.is_empty() && !looks_like_filename(caption), |d| {
+                    d.child(div().text_sm().child(caption.clone()))
+                })
                 .into_any_element()
         }
         MessageBody::Sticker { body, media } => {
-            let state = this.media.get(&crate::media::key(media, Some((800, 600)))).cloned();
-            div().id(SharedString::from(format!("sticker-{}", m.id))).size(px(160.)).tooltip(tooltip(body)).child(media_element(state, t)).into_any_element()
+            let state = this
+                .media
+                .get(&crate::media::key(media, Some((800, 600))))
+                .cloned();
+            div()
+                .id(SharedString::from(format!("sticker-{}", m.id)))
+                .size(px(160.))
+                .tooltip(tooltip(body))
+                .child(media_element(state, t))
+                .into_any_element()
         }
-        MessageBody::Video { caption, media, thumbnail } => {
-            let state = thumbnail.as_ref().and_then(|th| this.media.get(&crate::media::key(th, Some((800, 600)))).cloned());
+        MessageBody::Video {
+            caption,
+            media,
+            thumbnail,
+        } => {
+            let state = thumbnail.as_ref().and_then(|th| {
+                this.media
+                    .get(&crate::media::key(th, Some((800, 600))))
+                    .cloned()
+            });
             let (v, md, name) = (view.clone(), media.clone(), caption.clone());
             div()
                 .flex()
@@ -1108,18 +1890,46 @@ fn render_body(view: &Entity<AppView>, this: &AppView, m: &MessageItem, room_id:
                         .overflow_hidden()
                         .bg(t.surface)
                         .child(media_element(state.or(Some(MediaState::Failed)), t))
-                        .child(div().absolute().inset_0().flex().items_center().justify_center().child(icon(Icon::Video, px(40.), gpui::white().into()))),
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(icon(Icon::Video, px(40.), gpui::white().into())),
+                        ),
                 )
-                .child(file_card(view, &format!("{}-v", m.id), &name.clone(), None, t, move |cx| v.update(cx, |this, cx| this.save_media(md.clone(), name.clone(), cx))))
+                .child(file_card(
+                    view,
+                    &format!("{}-v", m.id),
+                    &name.clone(),
+                    None,
+                    t,
+                    move |cx| {
+                        v.update(cx, |this, cx| this.save_media(md.clone(), name.clone(), cx))
+                    },
+                ))
                 .into_any_element()
         }
         MessageBody::Audio { caption, media } => {
             let (v, md, name) = (view.clone(), media.clone(), caption.clone());
-            file_card(view, &m.id, caption, None, t, move |cx| v.update(cx, |this, cx| this.save_media(md.clone(), name.clone(), cx))).into_any_element()
+            file_card(view, &m.id, caption, None, t, move |cx| {
+                v.update(cx, |this, cx| this.save_media(md.clone(), name.clone(), cx))
+            })
+            .into_any_element()
         }
-        MessageBody::File { filename, media, size, .. } => {
+        MessageBody::File {
+            filename,
+            media,
+            size,
+            ..
+        } => {
             let (v, md, name) = (view.clone(), media.clone(), filename.clone());
-            file_card(view, &m.id, filename, *size, t, move |cx| v.update(cx, |this, cx| this.save_media(md.clone(), name.clone(), cx))).into_any_element()
+            file_card(view, &m.id, filename, *size, t, move |cx| {
+                v.update(cx, |this, cx| this.save_media(md.clone(), name.clone(), cx))
+            })
+            .into_any_element()
         }
         MessageBody::Redacted => div()
             .flex()
@@ -1141,7 +1951,10 @@ fn render_body(view: &Entity<AppView>, this: &AppView, m: &MessageItem, room_id:
                 .text_sm()
                 .text_color(t.text_muted)
                 .child(icon(Icon::Lock, px(14.), t.warning))
-                .child(t!("このメッセージを復号できません（鍵がありません）", "Unable to decrypt this message (missing key)"))
+                .child(t!(
+                    "このメッセージを復号できません（鍵がありません）",
+                    "Unable to decrypt this message (missing key)"
+                ))
                 .child(
                     div()
                         .id(SharedString::from(format!("utd-{}", m.id)))
@@ -1150,13 +1963,26 @@ fn render_body(view: &Entity<AppView>, this: &AppView, m: &MessageItem, room_id:
                         .text_color(t.accent)
                         .cursor_pointer()
                         .hover(|s| s.bg(t.hover))
-                        .on_click(move |_, window, cx| v.update(cx, |this, cx| this.open_modal(Modal::Recover, window, cx)))
+                        .on_click(move |_, window, cx| {
+                            v.update(cx, |this, cx| this.open_modal(Modal::Recover, window, cx))
+                        })
                         .child(t!("鍵を復元", "Restore keys")),
                 )
                 .into_any_element()
         }
-        MessageBody::Poll { question } => div().text_sm().text_color(t.text_muted).child(tf!("投票: {question}（このアプリでは未対応です）", "Poll: {question} (not supported in this app)")).into_any_element(),
-        MessageBody::Other(s) => div().text_sm().text_color(t.text_muted).child(s.clone()).into_any_element(),
+        MessageBody::Poll { question } => div()
+            .text_sm()
+            .text_color(t.text_muted)
+            .child(tf!(
+                "投票: {question}（このアプリでは未対応です）",
+                "Poll: {question} (not supported in this app)"
+            ))
+            .into_any_element(),
+        MessageBody::Other(s) => div()
+            .text_sm()
+            .text_color(t.text_muted)
+            .child(s.clone())
+            .into_any_element(),
     }
 }
 
@@ -1176,14 +2002,41 @@ fn fit(w: Option<u32>, h: Option<u32>, max: f32) -> (f32, f32) {
 
 fn media_element(state: Option<MediaState>, t: &Theme) -> AnyElement {
     match state {
-        Some(MediaState::Ready(r)) => img(ImageSource::Render(r)).size_full().object_fit(ObjectFit::Cover).into_any_element(),
-        Some(MediaState::Animated(i)) => img(ImageSource::Image(i)).size_full().object_fit(ObjectFit::Cover).into_any_element(),
-        Some(MediaState::Failed) => div().size_full().flex().items_center().justify_center().child(icon(Icon::Image, px(32.), t.text_faint)).into_any_element(),
-        _ => div().size_full().flex().items_center().justify_center().text_xs().text_color(t.text_faint).child(t!("読み込み中…", "Loading…")).into_any_element(),
+        Some(MediaState::Ready(r)) => img(ImageSource::Render(r))
+            .size_full()
+            .object_fit(ObjectFit::Cover)
+            .into_any_element(),
+        Some(MediaState::Animated(i)) => img(ImageSource::Image(i))
+            .size_full()
+            .object_fit(ObjectFit::Cover)
+            .into_any_element(),
+        Some(MediaState::Failed) => div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(icon(Icon::Image, px(32.), t.text_faint))
+            .into_any_element(),
+        _ => div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_xs()
+            .text_color(t.text_faint)
+            .child(t!("読み込み中…", "Loading…"))
+            .into_any_element(),
     }
 }
 
-fn file_card<F: Fn(&mut App) + 'static>(_view: &Entity<AppView>, id: &str, name: &str, size: Option<u64>, t: &Theme, on_save: F) -> impl IntoElement + use<F> {
+fn file_card<F: Fn(&mut App) + 'static>(
+    _view: &Entity<AppView>,
+    id: &str,
+    name: &str,
+    size: Option<u64>,
+    t: &Theme,
+    on_save: F,
+) -> impl IntoElement + use<F> {
     div()
         .flex()
         .items_center()
@@ -1194,7 +2047,16 @@ fn file_card<F: Fn(&mut App) + 'static>(_view: &Entity<AppView>, id: &str, name:
         .border_1()
         .border_color(t.border)
         .bg(t.surface)
-        .child(div().size(px(36.)).rounded_md().bg(t.selected).flex().items_center().justify_center().child(icon(Icon::File, px(20.), t.text_muted)))
+        .child(
+            div()
+                .size(px(36.))
+                .rounded_md()
+                .bg(t.selected)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon(Icon::File, px(20.), t.text_muted)),
+        )
         .child(
             div()
                 .flex()
@@ -1202,9 +2064,24 @@ fn file_card<F: Fn(&mut App) + 'static>(_view: &Entity<AppView>, id: &str, name:
                 .flex_1()
                 .min_w_0()
                 .child(div().text_sm().truncate().child(name.to_string()))
-                .when_some(size, |d, s| d.child(div().text_xs().text_color(t.text_muted).child(widgets::format_size(s)))),
+                .when_some(size, |d, s| {
+                    d.child(
+                        div()
+                            .text_xs()
+                            .text_color(t.text_muted)
+                            .child(widgets::format_size(s)),
+                    )
+                }),
         )
-        .child(icon_button(SharedString::from(format!("save-{id}")), Icon::Download, t!("保存", "Save"), t).on_click(move |_, _, cx| on_save(cx)))
+        .child(
+            icon_button(
+                SharedString::from(format!("save-{id}")),
+                Icon::Download,
+                t!("保存", "Save"),
+                t,
+            )
+            .on_click(move |_, _, cx| on_save(cx)),
+        )
 }
 
 /// リッチテキストを描画する（リンクは安全なスキームのみクリック可）
@@ -1229,10 +2106,17 @@ pub fn render_rich(view: &Entity<AppView>, rich: &RichText, id: &str, t: &Theme)
                 hs.font_style = Some(gpui::FontStyle::Italic);
             }
             if span.style.underline || span.link.is_some() {
-                hs.underline = Some(gpui::UnderlineStyle { thickness: px(1.), color: None, wavy: false });
+                hs.underline = Some(gpui::UnderlineStyle {
+                    thickness: px(1.),
+                    color: None,
+                    wavy: false,
+                });
             }
             if span.style.strike {
-                hs.strikethrough = Some(gpui::StrikethroughStyle { thickness: px(1.), color: None });
+                hs.strikethrough = Some(gpui::StrikethroughStyle {
+                    thickness: px(1.),
+                    color: None,
+                });
             }
             if span.style.code {
                 hs.background_color = Some(t.code_bg);
@@ -1247,29 +2131,48 @@ pub fn render_rich(view: &Entity<AppView>, rich: &RichText, id: &str, t: &Theme)
         let ranges: Vec<_> = links.iter().map(|(r, _)| r.clone()).collect();
         let urls: Vec<String> = links.into_iter().map(|(_, u)| u).collect();
         let v = view.clone();
-        let interactive = InteractiveText::new(SharedString::from(format!("rt-{id}-{bi}")), styled).on_click(ranges, move |ix, window, cx| {
-            if let Some(u) = urls.get(ix).cloned() {
-                v.update(cx, |this, cx| this.open_link(&u, window, cx));
-            }
-        });
+        let interactive = InteractiveText::new(SharedString::from(format!("rt-{id}-{bi}")), styled)
+            .on_click(ranges, move |ix, window, cx| {
+                if let Some(u) = urls.get(ix).cloned() {
+                    v.update(cx, |this, cx| this.open_link(&u, window, cx));
+                }
+            });
         let el = match &block.kind {
             BlockKind::Paragraph => div().child(interactive),
-            BlockKind::Heading(level) => div().font_weight(FontWeight::BOLD).text_size(px(match level {
-                1 => 20.,
-                2 => 18.,
-                _ => 16.,
-            }))
-            .child(interactive),
-            BlockKind::Code => div().p_2().rounded_md().bg(t.code_bg).font_family(crate::theme::mono_font_family()).text_sm().child(interactive),
-            BlockKind::Quote => div().pl_3().border_l_2().border_color(t.border).text_color(t.text_muted).child(interactive),
+            BlockKind::Heading(level) => div()
+                .font_weight(FontWeight::BOLD)
+                .text_size(px(match level {
+                    1 => 20.,
+                    2 => 18.,
+                    _ => 16.,
+                }))
+                .child(interactive),
+            BlockKind::Code => div()
+                .p_2()
+                .rounded_md()
+                .bg(t.code_bg)
+                .font_family(crate::theme::mono_font_family())
+                .text_sm()
+                .child(interactive),
+            BlockKind::Quote => div()
+                .pl_3()
+                .border_l_2()
+                .border_color(t.border)
+                .text_color(t.text_muted)
+                .child(interactive),
             BlockKind::ListItem { ordered, depth } => div()
                 .flex()
                 .gap_2()
                 .pl(px(12. * (*depth as f32 + 1.)))
-                .child(div().flex_none().text_color(t.text_muted).child(match ordered {
-                    Some(n) => format!("{n}."),
-                    None => "•".into(),
-                }))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(t.text_muted)
+                        .child(match ordered {
+                            Some(n) => format!("{n}."),
+                            None => "•".into(),
+                        }),
+                )
                 .child(div().flex_1().child(interactive)),
             BlockKind::Rule => div().h(px(1.)).bg(t.border).my_1(),
         };
@@ -1277,4 +2180,3 @@ pub fn render_rich(view: &Entity<AppView>, rich: &RichText, id: &str, t: &Theme)
     }
     col.into_any_element()
 }
-

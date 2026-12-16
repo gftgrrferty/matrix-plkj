@@ -12,5 +12,6 @@ pub mod rtc;
 
 pub use capture::{CameraDevice, ScreenSource};
 pub use engine::{
-    AudioDevice, CallCommand, CallEvent, CallHandle, CallPhase, LocalMedia, MediaDevices, ParticipantView, REACTIONS, VideoFrameData, start,
+    AudioDevice, CallCommand, CallEvent, CallHandle, CallPhase, LocalMedia, MediaDevices,
+    ParticipantView, REACTIONS, VideoFrameData, start,
 };

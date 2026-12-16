@@ -6424,6 +6424,7 @@ dependencies = [
  "directories",
  "eyeball-im",
  "futures",
+ "image",
  "imbl",
  "keyring",
  "matrix-sdk",

@@ -3,13 +3,12 @@
 use std::path::Path;
 
 use matrix_sdk::{
-    Client,
+    Client, SessionMeta, SessionTokens,
     authentication::matrix::MatrixSession,
     config::RequestConfig,
     encryption::{BackupDownloadStrategy, EncryptionSettings},
     ruma::{OwnedDeviceId, OwnedUserId},
     store::RoomLoadSettings,
-    SessionMeta, SessionTokens,
 };
 use matrix_sdk_base::crypto::CollectStrategy;
 use zeroize::Zeroizing;
@@ -38,7 +37,10 @@ pub enum LoginError {
 }
 
 /// 入力されたユーザー名とホームサーバー欄から、接続先（サーバー名 or URL）とログインIDを決める。
-pub fn resolve_server(homeserver_field: &str, username: &str) -> Result<(String, String), LoginError> {
+pub fn resolve_server(
+    homeserver_field: &str,
+    username: &str,
+) -> Result<(String, String), LoginError> {
     let user = username.trim();
     if user.is_empty() {
         return Err(LoginError::MissingUser);
@@ -153,19 +155,33 @@ pub async fn login_with_password(
     let created_identity = bootstrap_cross_signing_if_absent(&client, &login_id, &password).await;
     drop(password);
 
-    Ok((LoginOutcome { client, account_key: key }, created_identity))
+    Ok((
+        LoginOutcome {
+            client,
+            account_key: key,
+        },
+        created_identity,
+    ))
 }
 
-async fn bootstrap_cross_signing_if_absent(client: &Client, login_id: &str, password: &str) -> bool {
+async fn bootstrap_cross_signing_if_absent(
+    client: &Client,
+    login_id: &str,
+    password: &str,
+) -> bool {
     use matrix_sdk::ruma::api::client::uiaa;
     let enc = client.encryption();
-    let Some(user_id) = client.user_id().map(ToOwned::to_owned) else { return false };
+    let Some(user_id) = client.user_id().map(ToOwned::to_owned) else {
+        return false;
+    };
     // 既存アイデンティティの有無はサーバーに問い合わせて確認する
     match enc.request_user_identity(&user_id).await {
         Ok(Some(_)) => return false,
         Ok(None) => {}
         Err(e) => {
-            tracing::warn!("アイデンティティの確認に失敗したためクロス署名の初期化を見送ります: {e}");
+            tracing::warn!(
+                "アイデンティティの確認に失敗したためクロス署名の初期化を見送ります: {e}"
+            );
             return false;
         }
     }
@@ -174,11 +190,16 @@ async fn bootstrap_cross_signing_if_absent(client: &Client, login_id: &str, pass
         Err(e) => {
             if let Some(resp) = e.as_uiaa_response() {
                 let mut pw = uiaa::Password::new(
-                    uiaa::UserIdentifier::Matrix(uiaa::MatrixUserIdentifier::new(login_id.to_owned())),
+                    uiaa::UserIdentifier::Matrix(uiaa::MatrixUserIdentifier::new(
+                        login_id.to_owned(),
+                    )),
                     password.to_owned(),
                 );
                 pw.session = resp.session.clone();
-                match enc.bootstrap_cross_signing(Some(uiaa::AuthData::Password(pw))).await {
+                match enc
+                    .bootstrap_cross_signing(Some(uiaa::AuthData::Password(pw)))
+                    .await
+                {
                     Ok(()) => true,
                     Err(e) => {
                         tracing::warn!("クロス署名の初期化に失敗: {e}");
@@ -200,27 +221,49 @@ pub async fn restore(
     account_key: &str,
 ) -> Result<Option<LoginOutcome>, LoginError> {
     let account = AccountSecrets::new(secrets, account_key);
-    let Some(stored) = account.load_session()? else { return Ok(None) };
+    let Some(stored) = account.load_session()? else {
+        return Ok(None);
+    };
     let passphrase = account.store_passphrase()?;
-    let client = build_client(&stored.homeserver, &dirs.store_dir(account_key), &passphrase).await?;
+    let client = build_client(
+        &stored.homeserver,
+        &dirs.store_dir(account_key),
+        &passphrase,
+    )
+    .await?;
     let session = MatrixSession {
         meta: SessionMeta {
-            user_id: stored.user_id.parse().map_err(|_| LoginError::Other("user id".into()))?,
+            user_id: stored
+                .user_id
+                .parse()
+                .map_err(|_| LoginError::Other("user id".into()))?,
             device_id: stored.device_id.as_str().into(),
         },
-        tokens: SessionTokens { access_token: stored.access_token.clone(), refresh_token: stored.refresh_token.clone() },
+        tokens: SessionTokens {
+            access_token: stored.access_token.clone(),
+            refresh_token: stored.refresh_token.clone(),
+        },
     };
     client
         .matrix_auth()
         .restore_session(session, RoomLoadSettings::default())
         .await
         .map_err(|e| LoginError::Auth(e.to_string()))?;
-    Ok(Some(LoginOutcome { client, account_key: account_key.to_string() }))
+    Ok(Some(LoginOutcome {
+        client,
+        account_key: account_key.to_string(),
+    }))
 }
 
 /// リフレッシュ後のトークンを保管庫に保存し直す
-pub fn persist_tokens(client: &Client, secrets: &dyn SecretStore, account_key: &str) -> Result<(), LoginError> {
-    let Some(session) = client.matrix_auth().session() else { return Ok(()) };
+pub fn persist_tokens(
+    client: &Client,
+    secrets: &dyn SecretStore,
+    account_key: &str,
+) -> Result<(), LoginError> {
+    let Some(session) = client.matrix_auth().session() else {
+        return Ok(());
+    };
     AccountSecrets::new(secrets, account_key).save_session(&StoredSession {
         homeserver: client.homeserver().to_string(),
         user_id: session.meta.user_id.to_string(),
@@ -232,7 +275,12 @@ pub fn persist_tokens(client: &Client, secrets: &dyn SecretStore, account_key: &
 }
 
 /// サーバー側のセッションを終了し、保管庫とローカルストアを削除する
-pub async fn logout(client: &Client, dirs: &AppDirs, secrets: &dyn SecretStore, account_key: &str) -> Result<(), LoginError> {
+pub async fn logout(
+    client: &Client,
+    dirs: &AppDirs,
+    secrets: &dyn SecretStore,
+    account_key: &str,
+) -> Result<(), LoginError> {
     if let Err(e) = client.logout().await {
         tracing::warn!("サーバー側ログアウトに失敗（ローカルは削除します）: {e}");
     }
@@ -249,7 +297,10 @@ pub struct AccountIndex {
 
 impl AccountIndex {
     pub fn load(dirs: &AppDirs) -> Self {
-        std::fs::read_to_string(dirs.accounts_file()).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
+        std::fs::read_to_string(dirs.accounts_file())
+            .ok()
+            .and_then(|s| toml::from_str(&s).ok())
+            .unwrap_or_default()
     }
     pub fn save(&self, dirs: &AppDirs) {
         let _ = std::fs::create_dir_all(&dirs.config);
@@ -265,9 +316,21 @@ mod tests {
 
     #[test]
     fn resolves_server() {
-        assert_eq!(resolve_server("", "@alice:example.org").unwrap(), ("example.org".into(), "@alice:example.org".into()));
-        assert_eq!(resolve_server("https://hs.example", "alice").unwrap(), ("https://hs.example".into(), "alice".into()));
-        assert!(matches!(resolve_server("", "alice"), Err(LoginError::MissingHomeserver)));
-        assert!(matches!(resolve_server("x", " "), Err(LoginError::MissingUser)));
+        assert_eq!(
+            resolve_server("", "@alice:example.org").unwrap(),
+            ("example.org".into(), "@alice:example.org".into())
+        );
+        assert_eq!(
+            resolve_server("https://hs.example", "alice").unwrap(),
+            ("https://hs.example".into(), "alice".into())
+        );
+        assert!(matches!(
+            resolve_server("", "alice"),
+            Err(LoginError::MissingHomeserver)
+        ));
+        assert!(matches!(
+            resolve_server("x", " "),
+            Err(LoginError::MissingUser)
+        ));
     }
 }

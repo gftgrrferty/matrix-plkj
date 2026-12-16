@@ -28,7 +28,9 @@ pub struct MediaRef {
 
 impl std::fmt::Debug for MediaRef {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MediaRef").field("uri", &self.uri).finish_non_exhaustive()
+        f.debug_struct("MediaRef")
+            .field("uri", &self.uri)
+            .finish_non_exhaustive()
     }
 }
 
@@ -89,15 +91,43 @@ pub struct Reaction {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum MessageBody {
-    Text { rich: RichText, emote: bool, notice: bool },
-    Image { caption: String, media: MediaRef, thumbnail: Option<MediaRef>, width: Option<u32>, height: Option<u32>, mimetype: Option<String> },
-    Video { caption: String, media: MediaRef, thumbnail: Option<MediaRef> },
-    Audio { caption: String, media: MediaRef },
-    File { filename: String, media: MediaRef, size: Option<u64>, mimetype: Option<String> },
-    Sticker { body: String, media: MediaRef },
+    Text {
+        rich: RichText,
+        emote: bool,
+        notice: bool,
+    },
+    Image {
+        caption: String,
+        media: MediaRef,
+        thumbnail: Option<MediaRef>,
+        width: Option<u32>,
+        height: Option<u32>,
+        mimetype: Option<String>,
+    },
+    Video {
+        caption: String,
+        media: MediaRef,
+        thumbnail: Option<MediaRef>,
+    },
+    Audio {
+        caption: String,
+        media: MediaRef,
+    },
+    File {
+        filename: String,
+        media: MediaRef,
+        size: Option<u64>,
+        mimetype: Option<String>,
+    },
+    Sticker {
+        body: String,
+        media: MediaRef,
+    },
     Redacted,
     UnableToDecrypt,
-    Poll { question: String },
+    Poll {
+        question: String,
+    },
     Other(String),
 }
 
@@ -144,11 +174,23 @@ pub struct MessageItem {
 pub enum TimelineEntry {
     Message(Box<MessageItem>),
     /// 参加・退出・プロフィール変更などの状態イベント
-    State { id: String, text: String, timestamp: u64, is_membership: bool },
-    DateDivider { id: String, timestamp: u64 },
+    State {
+        id: String,
+        text: String,
+        timestamp: u64,
+        is_membership: bool,
+    },
+    DateDivider {
+        id: String,
+        timestamp: u64,
+    },
     ReadMarker,
     TimelineStart,
-    Call { id: String, sender_name: String, timestamp: u64 },
+    Call {
+        id: String,
+        sender_name: String,
+        timestamp: u64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -237,13 +279,31 @@ pub struct SasEmoji {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VerificationView {
     /// 相手から要求が来た
-    Incoming { flow_id: String, user_id: UserId, device: Option<String> },
-    Requested { flow_id: String },
-    Ready { flow_id: String },
-    Emojis { flow_id: String, emojis: Vec<SasEmoji> },
-    WaitingForOther { flow_id: String },
-    Done { flow_id: String },
-    Cancelled { flow_id: String, reason: String },
+    Incoming {
+        flow_id: String,
+        user_id: UserId,
+        device: Option<String>,
+    },
+    Requested {
+        flow_id: String,
+    },
+    Ready {
+        flow_id: String,
+    },
+    Emojis {
+        flow_id: String,
+        emojis: Vec<SasEmoji>,
+    },
+    WaitingForOther {
+        flow_id: String,
+    },
+    Done {
+        flow_id: String,
+    },
+    Cancelled {
+        flow_id: String,
+        reason: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

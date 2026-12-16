@@ -5,7 +5,7 @@
 //! - パスワードやリカバリーキーは保存しない
 //! - 保管庫が使えない場合は**平文に落とさず**エラーを返す
 
-use plkj_i18n::{t};
+use plkj_i18n::t;
 use std::{collections::HashMap, sync::Mutex};
 
 use base64::Engine;
@@ -41,7 +41,10 @@ impl std::fmt::Debug for StoredSession {
             .field("user_id", &self.user_id)
             .field("device_id", &self.device_id)
             .field("access_token", &"[REDACTED]")
-            .field("refresh_token", &self.refresh_token.as_ref().map(|_| "[REDACTED]"))
+            .field(
+                "refresh_token",
+                &self.refresh_token.as_ref().map(|_| "[REDACTED]"),
+            )
             .finish()
     }
 }
@@ -71,9 +74,9 @@ impl KeyringStore {
 
 fn map_err(e: keyring::Error) -> SecretError {
     match e {
-        keyring::Error::NoDefaultStore | keyring::Error::NoStorageAccess(_) | keyring::Error::PlatformFailure(_) => {
-            SecretError::Unavailable(e.to_string())
-        }
+        keyring::Error::NoDefaultStore
+        | keyring::Error::NoStorageAccess(_)
+        | keyring::Error::PlatformFailure(_) => SecretError::Unavailable(e.to_string()),
         other => SecretError::Backend(other.to_string()),
     }
 }
@@ -107,10 +110,19 @@ pub struct MemoryStore {
 
 impl SecretStore for MemoryStore {
     fn get(&self, key: &str) -> Result<Option<Zeroizing<String>>, SecretError> {
-        Ok(self.map.lock().unwrap().get(key).cloned().map(Zeroizing::new))
+        Ok(self
+            .map
+            .lock()
+            .unwrap()
+            .get(key)
+            .cloned()
+            .map(Zeroizing::new))
     }
     fn set(&self, key: &str, value: &str) -> Result<(), SecretError> {
-        self.map.lock().unwrap().insert(key.to_string(), value.to_string());
+        self.map
+            .lock()
+            .unwrap()
+            .insert(key.to_string(), value.to_string());
         Ok(())
     }
     fn delete(&self, key: &str) -> Result<(), SecretError> {
@@ -127,7 +139,10 @@ pub struct AccountSecrets<'a> {
 
 impl<'a> AccountSecrets<'a> {
     pub fn new(store: &'a dyn SecretStore, account_key: impl Into<String>) -> Self {
-        Self { store, account_key: account_key.into() }
+        Self {
+            store,
+            account_key: account_key.into(),
+        }
     }
 
     fn session_key(&self) -> String {
@@ -140,13 +155,16 @@ impl<'a> AccountSecrets<'a> {
 
     pub fn load_session(&self) -> Result<Option<StoredSession>, SecretError> {
         match self.store.get(&self.session_key())? {
-            Some(json) => serde_json::from_str(&json).map(Some).map_err(|_| SecretError::Corrupt),
+            Some(json) => serde_json::from_str(&json)
+                .map(Some)
+                .map_err(|_| SecretError::Corrupt),
             None => Ok(None),
         }
     }
 
     pub fn save_session(&self, session: &StoredSession) -> Result<(), SecretError> {
-        let json = Zeroizing::new(serde_json::to_string(session).map_err(|_| SecretError::Corrupt)?);
+        let json =
+            Zeroizing::new(serde_json::to_string(session).map_err(|_| SecretError::Corrupt)?);
         self.store.set(&self.session_key(), &json)
     }
 
@@ -157,12 +175,19 @@ impl<'a> AccountSecrets<'a> {
         }
         let mut bytes = Zeroizing::new([0u8; 32]);
         rand::fill(&mut bytes[..]);
-        let pass = Zeroizing::new(base64::engine::general_purpose::STANDARD_NO_PAD.encode(&bytes[..]));
+        let pass =
+            Zeroizing::new(base64::engine::general_purpose::STANDARD_NO_PAD.encode(&bytes[..]));
         self.store.set(&self.db_key(), &pass)?;
         // 書き込めたことを読み戻して確認（保管庫が黙って失敗する環境対策）
         match self.store.get(&self.db_key())? {
             Some(p) if *p == *pass => Ok(pass),
-            _ => Err(SecretError::Unavailable(t!("書き込んだ値を読み戻せませんでした", "Could not read back the stored value").into())),
+            _ => Err(SecretError::Unavailable(
+                t!(
+                    "書き込んだ値を読み戻せませんでした",
+                    "Could not read back the stored value"
+                )
+                .into(),
+            )),
         }
     }
 
@@ -178,7 +203,13 @@ impl<'a> AccountSecrets<'a> {
 pub fn account_key(user_id: &str) -> String {
     user_id
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '.' || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect()
 }
 

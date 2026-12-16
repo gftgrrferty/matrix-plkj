@@ -37,10 +37,43 @@ pub fn sanitize_html(html: &str) -> String {
     use std::collections::HashSet;
 
     let tags: HashSet<&str> = [
-        "b", "strong", "i", "em", "u", "del", "s", "strike", "code", "pre", "blockquote", "p",
-        "br", "ul", "ol", "li", "a", "h1", "h2", "h3", "h4", "h5", "h6", "span", "sup", "sub",
-        "hr", "table", "thead", "tbody", "tr", "th", "td", "details", "summary",
-        "font", "div",
+        "b",
+        "strong",
+        "i",
+        "em",
+        "u",
+        "del",
+        "s",
+        "strike",
+        "code",
+        "pre",
+        "blockquote",
+        "p",
+        "br",
+        "ul",
+        "ol",
+        "li",
+        "a",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "span",
+        "sup",
+        "sub",
+        "hr",
+        "table",
+        "thead",
+        "tbody",
+        "tr",
+        "th",
+        "td",
+        "details",
+        "summary",
+        "font",
+        "div",
     ]
     .into_iter()
     .collect();
@@ -53,9 +86,12 @@ pub fn sanitize_html(html: &str) -> String {
         .link_rel(Some("noopener noreferrer nofollow"))
         .generic_attributes(HashSet::new())
         .tag_attributes(
-            [("a", ["href"].into_iter().collect()), ("ol", ["start"].into_iter().collect())]
-                .into_iter()
-                .collect(),
+            [
+                ("a", ["href"].into_iter().collect()),
+                ("ol", ["start"].into_iter().collect()),
+            ]
+            .into_iter()
+            .collect(),
         )
         .url_relative(ammonia::UrlRelative::Deny)
         .strip_comments(true);
@@ -118,7 +154,9 @@ mod tests {
 
     #[test]
     fn sanitize_links() {
-        let out = sanitize_html(r#"<a href="javascript:alert(1)">x</a><a href="https://ok.example">y</a>"#);
+        let out = sanitize_html(
+            r#"<a href="javascript:alert(1)">x</a><a href="https://ok.example">y</a>"#,
+        );
         assert!(!out.contains("javascript"));
         assert!(out.contains(r#"href="https://ok.example""#));
         assert!(out.contains("noopener"));

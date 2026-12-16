@@ -43,10 +43,16 @@ mod tests {
         let name = "alice";
         set_english(false);
         assert_eq!(t!("送信", "Send"), "送信");
-        assert_eq!(tf!("{name} が参加しました", "{name} joined"), "alice が参加しました");
+        assert_eq!(
+            tf!("{name} が参加しました", "{name} joined"),
+            "alice が参加しました"
+        );
         set_english(true);
         assert_eq!(t!("送信", "Send"), "Send");
-        assert_eq!(tf!("{name} が参加しました", "{name} joined"), "alice joined");
+        assert_eq!(
+            tf!("{name} が参加しました", "{name} joined"),
+            "alice joined"
+        );
         set_english(false);
     }
 }

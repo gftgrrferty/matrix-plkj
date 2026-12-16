@@ -1,7 +1,10 @@
 //! アプリ設定（秘密情報は含まない）。設定ディレクトリの `settings.toml` に保存する。
 
-use plkj_i18n::{t};
-use std::{collections::BTreeMap, path::{Path, PathBuf}};
+use plkj_i18n::t;
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -167,7 +170,11 @@ pub struct SidebarSettings {
 
 impl Default for SidebarSettings {
     fn default() -> Self {
-        Self { sort: RoomSort::Recent, show_preview: true, show_unread_badge: true }
+        Self {
+            sort: RoomSort::Recent,
+            show_preview: true,
+            show_unread_badge: true,
+        }
     }
 }
 
@@ -183,7 +190,13 @@ pub struct MediaSettings {
 
 impl Default for MediaSettings {
     fn default() -> Self {
-        Self { microphone: None, speaker: None, camera: None, noise_suppression: true, echo_cancellation: true }
+        Self {
+            microphone: None,
+            speaker: None,
+            camera: None,
+            noise_suppression: true,
+            echo_cancellation: true,
+        }
     }
 }
 
@@ -197,7 +210,10 @@ pub struct HotkeySettings {
 
 impl Default for HotkeySettings {
     fn default() -> Self {
-        Self { enabled: true, bindings: BTreeMap::new() }
+        Self {
+            enabled: true,
+            bindings: BTreeMap::new(),
+        }
     }
 }
 
@@ -236,7 +252,11 @@ impl Settings {
     }
 
     pub fn room_notify_mode(&self, room_id: &str) -> RoomNotifyMode {
-        self.notifications.per_room.get(room_id).copied().unwrap_or_default()
+        self.notifications
+            .per_room
+            .get(room_id)
+            .copied()
+            .unwrap_or_default()
     }
 }
 
@@ -250,8 +270,12 @@ pub struct AppDirs {
 
 impl AppDirs {
     pub fn new() -> anyhow::Result<Self> {
-        let dirs = directories::ProjectDirs::from("dev", "plkj", "plkj")
-            .ok_or_else(|| anyhow::anyhow!(t!("ホームディレクトリが見つかりません", "Home directory not found")))?;
+        let dirs = directories::ProjectDirs::from("dev", "plkj", "plkj").ok_or_else(|| {
+            anyhow::anyhow!(t!(
+                "ホームディレクトリが見つかりません",
+                "Home directory not found"
+            ))
+        })?;
         Ok(Self {
             config: dirs.config_dir().to_path_buf(),
             data: dirs.data_dir().to_path_buf(),
@@ -284,8 +308,12 @@ mod tests {
         let mut s = Settings::default();
         s.appearance.theme = ThemeMode::Dark;
         s.notifications.keywords.push("rust".into());
-        s.notifications.per_room.insert("!a:b".into(), RoomNotifyMode::Mute);
-        s.hotkeys.bindings.insert("toggle_mute".into(), Some("ctrl+shift+m".into()));
+        s.notifications
+            .per_room
+            .insert("!a:b".into(), RoomNotifyMode::Mute);
+        s.hotkeys
+            .bindings
+            .insert("toggle_mute".into(), Some("ctrl+shift+m".into()));
         s.save(&path).unwrap();
         let loaded = Settings::load(&path);
         assert_eq!(loaded, s);

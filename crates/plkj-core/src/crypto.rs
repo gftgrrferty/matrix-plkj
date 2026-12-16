@@ -10,11 +10,12 @@ use matrix_sdk::{
         CrossSigningResetAuthType,
         backups::BackupState,
         recovery::RecoveryState,
-        verification::{SasState, SasVerification, Verification, VerificationRequest, VerificationRequestState},
+        verification::{
+            SasState, SasVerification, Verification, VerificationRequest, VerificationRequestState,
+        },
     },
     ruma::{
-        OwnedDeviceId, OwnedUserId,
-        api::client::uiaa,
+        OwnedDeviceId, OwnedUserId, api::client::uiaa,
         events::key::verification::request::ToDeviceKeyVerificationRequestEvent,
     },
 };
@@ -53,7 +54,9 @@ pub(crate) async fn emit_status(inner: &Arc<Inner>, client: &Client) {
     };
     inner.emit(CoreEvent::Encryption(EncryptionStatus {
         device_verified,
-        cross_signing_ready: cs.map(|c| c.has_master && c.has_self_signing && c.has_user_signing).unwrap_or(false),
+        cross_signing_ready: cs
+            .map(|c| c.has_master && c.has_self_signing && c.has_user_signing)
+            .unwrap_or(false),
         has_identity,
         recovery,
         backup,
@@ -112,7 +115,11 @@ pub(crate) async fn emit_devices(inner: &Arc<Inner>, client: &Client) -> anyhow:
             is_verified: verified,
         });
     }
-    out.sort_by(|a, b| b.is_current.cmp(&a.is_current).then(b.last_seen_ts.cmp(&a.last_seen_ts)));
+    out.sort_by(|a, b| {
+        b.is_current
+            .cmp(&a.is_current)
+            .then(b.last_seen_ts.cmp(&a.last_seen_ts))
+    });
     inner.emit(CoreEvent::Devices(out));
     Ok(())
 }
@@ -127,11 +134,20 @@ fn password_auth(client: &Client, password: &str, session: Option<String>) -> ui
     uiaa::AuthData::Password(pw)
 }
 
-pub(crate) async fn delete_device(client: &Client, device_id: &str, password: Zeroizing<String>) -> anyhow::Result<()> {
+pub(crate) async fn delete_device(
+    client: &Client,
+    device_id: &str,
+    password: Zeroizing<String>,
+) -> anyhow::Result<()> {
     let ids: Vec<OwnedDeviceId> = vec![device_id.into()];
     if let Err(e) = client.delete_devices(&ids, None).await {
         if let Some(info) = e.as_uiaa_response() {
-            client.delete_devices(&ids, Some(password_auth(client, &password, info.session.clone()))).await?;
+            client
+                .delete_devices(
+                    &ids,
+                    Some(password_auth(client, &password, info.session.clone())),
+                )
+                .await?;
         } else {
             return Err(e.into());
         }
@@ -139,62 +155,106 @@ pub(crate) async fn delete_device(client: &Client, device_id: &str, password: Ze
     Ok(())
 }
 
-pub(crate) async fn reset_identity(inner: &Arc<Inner>, client: &Client, password: Zeroizing<String>) -> anyhow::Result<()> {
+pub(crate) async fn reset_identity(
+    inner: &Arc<Inner>,
+    client: &Client,
+    password: Zeroizing<String>,
+) -> anyhow::Result<()> {
     if let Some(handle) = client.encryption().recovery().reset_identity().await? {
         match handle.auth_type() {
             CrossSigningResetAuthType::Uiaa(info) => {
-                handle.reset(password_auth(client, &password, Some(info.session().to_owned()))).await?;
+                handle
+                    .reset(password_auth(
+                        client,
+                        &password,
+                        Some(info.session().to_owned()),
+                    ))
+                    .await?;
             }
             CrossSigningResetAuthType::OAuth(_) => {
-                anyhow::bail!(t!("OAuth アカウントのアイデンティティリセットには未対応です", "Identity reset is not supported for OAuth accounts"));
+                anyhow::bail!(t!(
+                    "OAuth アカウントのアイデンティティリセットには未対応です",
+                    "Identity reset is not supported for OAuth accounts"
+                ));
             }
         }
     }
     drop(password);
     // 新しいアイデンティティ用のリカバリーキーを発行
     let key = client.encryption().recovery().enable().await?;
-    inner.emit(CoreEvent::RecoveryKey(crate::service::RecoveryKeyDisplay(Arc::new(Zeroizing::new(key)))));
+    inner.emit(CoreEvent::RecoveryKey(crate::service::RecoveryKeyDisplay(
+        Arc::new(Zeroizing::new(key)),
+    )));
     emit_status(inner, client).await;
     Ok(())
 }
 
 pub(crate) fn install_verification_handlers(inner: Arc<Inner>, client: &Client) {
-    client.add_event_handler(move |ev: ToDeviceKeyVerificationRequestEvent, client: Client| {
-        let inner = inner.clone();
-        async move {
-            let Some(req) = client.encryption().get_verification_request(&ev.sender, &ev.content.transaction_id).await else {
-                return;
-            };
-            inner.emit(CoreEvent::Verification(VerificationView::Incoming {
-                flow_id: req.flow_id().to_string(),
-                user_id: ev.sender.to_string(),
-                device: Some(ev.content.from_device.to_string()),
-            }));
-            tokio::spawn(watch_request(inner.clone(), req));
-        }
-    });
+    client.add_event_handler(
+        move |ev: ToDeviceKeyVerificationRequestEvent, client: Client| {
+            let inner = inner.clone();
+            async move {
+                let Some(req) = client
+                    .encryption()
+                    .get_verification_request(&ev.sender, &ev.content.transaction_id)
+                    .await
+                else {
+                    return;
+                };
+                inner.emit(CoreEvent::Verification(VerificationView::Incoming {
+                    flow_id: req.flow_id().to_string(),
+                    user_id: ev.sender.to_string(),
+                    device: Some(ev.content.from_device.to_string()),
+                }));
+                tokio::spawn(watch_request(inner.clone(), req));
+            }
+        },
+    );
 }
 
-pub(crate) async fn request_self_verification(inner: Arc<Inner>, client: Client) -> anyhow::Result<()> {
-    let user_id = client.user_id().ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?.to_owned();
+pub(crate) async fn request_self_verification(
+    inner: Arc<Inner>,
+    client: Client,
+) -> anyhow::Result<()> {
+    let user_id = client
+        .user_id()
+        .ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?
+        .to_owned();
     let identity = client
         .encryption()
         .get_user_identity(&user_id)
         .await?
-        .ok_or_else(|| anyhow::anyhow!(t!("アカウントのクロス署名がまだ設定されていません", "Cross-signing is not set up for this account yet")))?;
+        .ok_or_else(|| {
+            anyhow::anyhow!(t!(
+                "アカウントのクロス署名がまだ設定されていません",
+                "Cross-signing is not set up for this account yet"
+            ))
+        })?;
     let req = identity.request_verification().await?;
-    inner.emit(CoreEvent::Verification(VerificationView::Requested { flow_id: req.flow_id().to_string() }));
+    inner.emit(CoreEvent::Verification(VerificationView::Requested {
+        flow_id: req.flow_id().to_string(),
+    }));
     tokio::spawn(watch_request(inner, req));
     Ok(())
 }
 
-pub(crate) async fn accept_verification(inner: Arc<Inner>, client: Client, user_id: &str, flow_id: &str) -> anyhow::Result<()> {
+pub(crate) async fn accept_verification(
+    inner: Arc<Inner>,
+    client: Client,
+    user_id: &str,
+    flow_id: &str,
+) -> anyhow::Result<()> {
     let uid: OwnedUserId = user_id.parse()?;
     let req = client
         .encryption()
         .get_verification_request(&uid, flow_id)
         .await
-        .ok_or_else(|| anyhow::anyhow!(t!("認証リクエストが見つかりません", "Verification request not found")))?;
+        .ok_or_else(|| {
+            anyhow::anyhow!(t!(
+                "認証リクエストが見つかりません",
+                "Verification request not found"
+            ))
+        })?;
     req.accept().await?;
     let _ = inner;
     Ok(())
@@ -206,7 +266,9 @@ async fn watch_request(inner: Arc<Inner>, req: VerificationRequest) {
     while let Some(state) = changes.next().await {
         match state {
             VerificationRequestState::Ready { .. } => {
-                inner.emit(CoreEvent::Verification(VerificationView::Ready { flow_id: flow_id.clone() }));
+                inner.emit(CoreEvent::Verification(VerificationView::Ready {
+                    flow_id: flow_id.clone(),
+                }));
                 // こちらから開始した場合は SAS を開始
                 if req.we_started() {
                     match req.start_sas().await {
@@ -214,7 +276,9 @@ async fn watch_request(inner: Arc<Inner>, req: VerificationRequest) {
                             tokio::spawn(watch_sas(inner.clone(), sas, flow_id.clone()));
                         }
                         Ok(None) => {}
-                        Err(e) => inner.error(tf!("SAS を開始できません: {e}", "Cannot start SAS: {e}")),
+                        Err(e) => {
+                            inner.error(tf!("SAS を開始できません: {e}", "Cannot start SAS: {e}"))
+                        }
                     }
                 }
             }
@@ -228,7 +292,9 @@ async fn watch_request(inner: Arc<Inner>, req: VerificationRequest) {
                 break;
             }
             VerificationRequestState::Done => {
-                inner.emit(CoreEvent::Verification(VerificationView::Done { flow_id: flow_id.clone() }));
+                inner.emit(CoreEvent::Verification(VerificationView::Done {
+                    flow_id: flow_id.clone(),
+                }));
                 break;
             }
             VerificationRequestState::Cancelled(info) => {
@@ -252,19 +318,29 @@ async fn watch_sas(inner: Arc<Inner>, sas: SasVerification, flow_id: String) {
                     let emojis = e
                         .emojis
                         .iter()
-                        .map(|x| SasEmoji { symbol: x.symbol.to_string(), description: x.description.to_string() })
+                        .map(|x| SasEmoji {
+                            symbol: x.symbol.to_string(),
+                            description: x.description.to_string(),
+                        })
                         .collect();
-                    inner.emit(CoreEvent::Verification(VerificationView::Emojis { flow_id: flow_id.clone(), emojis }));
+                    inner.emit(CoreEvent::Verification(VerificationView::Emojis {
+                        flow_id: flow_id.clone(),
+                        emojis,
+                    }));
                 } else {
                     // 絵文字非対応の相手はキャンセル（仕様上、絵文字認証のみ対応）
                     let _ = sas.cancel().await;
                 }
             }
             SasState::Confirmed => {
-                inner.emit(CoreEvent::Verification(VerificationView::WaitingForOther { flow_id: flow_id.clone() }));
+                inner.emit(CoreEvent::Verification(VerificationView::WaitingForOther {
+                    flow_id: flow_id.clone(),
+                }));
             }
             SasState::Done { .. } => {
-                inner.emit(CoreEvent::Verification(VerificationView::Done { flow_id: flow_id.clone() }));
+                inner.emit(CoreEvent::Verification(VerificationView::Done {
+                    flow_id: flow_id.clone(),
+                }));
                 break;
             }
             SasState::Cancelled(info) => {
@@ -279,15 +355,28 @@ async fn watch_sas(inner: Arc<Inner>, sas: SasVerification, flow_id: String) {
     }
 }
 
-async fn find_sas(client: &Client, user_id: &str, flow_id: &str) -> anyhow::Result<SasVerification> {
+async fn find_sas(
+    client: &Client,
+    user_id: &str,
+    flow_id: &str,
+) -> anyhow::Result<SasVerification> {
     let uid: OwnedUserId = user_id.parse()?;
     match client.encryption().get_verification(&uid, flow_id).await {
         Some(Verification::SasV1(sas)) => Ok(sas),
-        _ => anyhow::bail!(t!("認証フローが見つかりません", "Verification flow not found")),
+        _ => anyhow::bail!(t!(
+            "認証フローが見つかりません",
+            "Verification flow not found"
+        )),
     }
 }
 
-pub(crate) async fn confirm_sas(_inner: &Arc<Inner>, client: &Client, user_id: &str, flow_id: &str, matches: bool) -> anyhow::Result<()> {
+pub(crate) async fn confirm_sas(
+    _inner: &Arc<Inner>,
+    client: &Client,
+    user_id: &str,
+    flow_id: &str,
+    matches: bool,
+) -> anyhow::Result<()> {
     let sas = find_sas(client, user_id, flow_id).await?;
     if matches {
         sas.confirm().await?;
@@ -297,13 +386,21 @@ pub(crate) async fn confirm_sas(_inner: &Arc<Inner>, client: &Client, user_id: &
     Ok(())
 }
 
-pub(crate) async fn cancel_verification(client: &Client, user_id: &str, flow_id: &str) -> anyhow::Result<()> {
+pub(crate) async fn cancel_verification(
+    client: &Client,
+    user_id: &str,
+    flow_id: &str,
+) -> anyhow::Result<()> {
     let uid: OwnedUserId = user_id.parse()?;
     if let Some(v) = client.encryption().get_verification(&uid, flow_id).await {
         if let Verification::SasV1(sas) = v {
             sas.cancel().await?;
         }
-    } else if let Some(req) = client.encryption().get_verification_request(&uid, flow_id).await {
+    } else if let Some(req) = client
+        .encryption()
+        .get_verification_request(&uid, flow_id)
+        .await
+    {
         req.cancel().await?;
     }
     Ok(())

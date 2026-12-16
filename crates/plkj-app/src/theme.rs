@@ -126,7 +126,10 @@ impl Theme {
         let dark = match mode {
             ThemeMode::Dark => true,
             ThemeMode::Light => false,
-            ThemeMode::System => matches!(appearance, WindowAppearance::Dark | WindowAppearance::VibrantDark),
+            ThemeMode::System => matches!(
+                appearance,
+                WindowAppearance::Dark | WindowAppearance::VibrantDark
+            ),
         };
         let mut t = if dark { Self::dark() } else { Self::light() };
         t.font_size = font_size.clamp(10.0, 24.0);
@@ -152,20 +155,53 @@ pub fn init_fonts(cx: &gpui::App) {
     let (preferred, fallbacks): (&[&str], &[&str]) = if cfg!(target_os = "macos") {
         (&[".SystemUIFont"], &["Hiragino Sans", "Apple Color Emoji"])
     } else if cfg!(target_os = "windows") {
-        (&["Segoe UI"], &["Yu Gothic UI", "Meiryo UI", "Meiryo", "Segoe UI Emoji", "Segoe UI Symbol"])
+        (
+            &["Segoe UI"],
+            &[
+                "Yu Gothic UI",
+                "Meiryo UI",
+                "Meiryo",
+                "Segoe UI Emoji",
+                "Segoe UI Symbol",
+            ],
+        )
     } else {
         (
-            &["Noto Sans", "Noto Sans CJK JP", "Cantarell", "Ubuntu", "Inter", "Roboto", "DejaVu Sans", "Liberation Sans", "FreeSans"],
-            &["Noto Sans CJK JP", "Noto Sans JP", "IPAPGothic", "IPAGothic", "TakaoPGothic", "VL PGothic", "Noto Color Emoji", "DejaVu Sans"],
+            &[
+                "Noto Sans",
+                "Noto Sans CJK JP",
+                "Cantarell",
+                "Ubuntu",
+                "Inter",
+                "Roboto",
+                "DejaVu Sans",
+                "Liberation Sans",
+                "FreeSans",
+            ],
+            &[
+                "Noto Sans CJK JP",
+                "Noto Sans JP",
+                "IPAPGothic",
+                "IPAGothic",
+                "TakaoPGothic",
+                "VL PGothic",
+                "Noto Color Emoji",
+                "DejaVu Sans",
+            ],
         )
     };
-    let installed: std::collections::HashSet<String> = cx.text_system().all_font_names().into_iter().collect();
+    let installed: std::collections::HashSet<String> =
+        cx.text_system().all_font_names().into_iter().collect();
     let family = preferred
         .iter()
         .find(|f| f.starts_with('.') || installed.contains(**f))
         .map(|f| f.to_string())
         .unwrap_or_else(|| ".SystemUIFont".to_string());
-    let fallbacks: Vec<String> = fallbacks.iter().filter(|f| installed.contains(**f) && **f != family).map(|f| f.to_string()).collect();
+    let fallbacks: Vec<String> = fallbacks
+        .iter()
+        .filter(|f| installed.contains(**f) && **f != family)
+        .map(|f| f.to_string())
+        .collect();
     let _ = UI_FONT.set(gpui::Font {
         family: family.into(),
         features: gpui::FontFeatures::default(),
@@ -177,7 +213,10 @@ pub fn init_fonts(cx: &gpui::App) {
 
 /// UI フォント（日本語と絵文字のフォールバック付き）
 pub fn ui_font() -> gpui::Font {
-    UI_FONT.get().cloned().unwrap_or_else(|| gpui::font(".SystemUIFont"))
+    UI_FONT
+        .get()
+        .cloned()
+        .unwrap_or_else(|| gpui::font(".SystemUIFont"))
 }
 
 /// 等幅フォント（リカバリーキーやコード）

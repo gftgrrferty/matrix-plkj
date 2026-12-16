@@ -13,7 +13,9 @@ use std::{
 };
 
 use livekit::webrtc::{
-    desktop_capturer::{CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions},
+    desktop_capturer::{
+        CaptureError, DesktopCaptureSourceType, DesktopCapturer, DesktopCapturerOptions,
+    },
     native::yuv_helper,
     video_frame::{I420Buffer, VideoBuffer, VideoFrame, VideoRotation},
     video_source::{VideoResolution, native::NativeVideoSource},
@@ -100,7 +102,11 @@ fn install_x11_error_handler() {
 
     unsafe extern "C" fn on_error(_display: *mut c_void, ev: *mut XErrorEvent) -> c_int {
         if let Some(ev) = unsafe { ev.as_ref() } {
-            tracing::warn!("X11 エラーを無視しました (code={}, request={})", ev.error_code, ev.request_code);
+            tracing::warn!(
+                "X11 エラーを無視しました (code={}, request={})",
+                ev.error_code,
+                ev.request_code
+            );
         }
         0
     }
@@ -121,7 +127,8 @@ fn install_x11_error_handler() {
                 return;
             }
             type Handler = unsafe extern "C" fn(*mut c_void, *mut XErrorEvent) -> c_int;
-            let set: unsafe extern "C" fn(Option<Handler>) -> Option<Handler> = std::mem::transmute(sym);
+            let set: unsafe extern "C" fn(Option<Handler>) -> Option<Handler> =
+                std::mem::transmute(sym);
             set(Some(on_error));
         }
     });
@@ -135,17 +142,26 @@ pub fn list_screen_sources() -> Vec<ScreenSource> {
     install_x11_error_handler();
     let mut out = Vec::new();
     for is_window in [false, true] {
-        let Some(cap) = DesktopCapturer::new(DesktopCapturerOptions::new(source_type(is_window))) else {
+        let Some(cap) = DesktopCapturer::new(DesktopCapturerOptions::new(source_type(is_window)))
+        else {
             continue;
         };
         for (i, s) in cap.get_source_list().into_iter().enumerate() {
             let title = s.title();
             let title = if title.is_empty() {
-                if is_window { tf!("ウィンドウ {}", "Window {}", i + 1) } else { tf!("画面 {}", "Screen {}", i + 1) }
+                if is_window {
+                    tf!("ウィンドウ {}", "Window {}", i + 1)
+                } else {
+                    tf!("画面 {}", "Screen {}", i + 1)
+                }
             } else {
                 title
             };
-            out.push(ScreenSource { id: s.id(), title, is_window });
+            out.push(ScreenSource {
+                id: s.id(),
+                title,
+                is_window,
+            });
         }
     }
     out
@@ -209,7 +225,10 @@ pub fn start_screen_capture(
             on_end(None);
         })
         .expect("spawn screen thread");
-    CaptureThread { stop, handle: Some(handle) }
+    CaptureThread {
+        stop,
+        handle: Some(handle),
+    }
 }
 
 /// カメラの一覧
@@ -219,7 +238,10 @@ pub fn list_cameras() -> Vec<CameraDevice> {
         .unwrap_or_default()
         .into_iter()
         .filter_map(|c| match c.index() {
-            CameraIndex::Index(i) => Some(CameraDevice { index: *i, name: c.human_name() }),
+            CameraIndex::Index(i) => Some(CameraDevice {
+                index: *i,
+                name: c.human_name(),
+            }),
             CameraIndex::String(_) => None,
         })
         .collect()
@@ -245,19 +267,28 @@ pub fn start_camera_capture(
             use nokhwa::{
                 Camera,
                 pixel_format::RgbFormat,
-                utils::{CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType, Resolution},
+                utils::{
+                    CameraFormat, CameraIndex, FrameFormat, RequestedFormat, RequestedFormatType,
+                    Resolution,
+                },
             };
             let want = CameraFormat::new(Resolution::new(1280, 720), FrameFormat::MJPEG, 30);
             let requested = RequestedFormat::new::<RgbFormat>(RequestedFormatType::Closest(want));
             let mut cam = match Camera::new(CameraIndex::Index(index), requested) {
                 Ok(c) => c,
                 Err(e) => {
-                    on_end(Some(tf!("カメラを開けません: {e}", "Cannot open the camera: {e}")));
+                    on_end(Some(tf!(
+                        "カメラを開けません: {e}",
+                        "Cannot open the camera: {e}"
+                    )));
                     return;
                 }
             };
             if let Err(e) = cam.open_stream() {
-                on_end(Some(tf!("カメラを開始できません: {e}", "Cannot start the camera: {e}")));
+                on_end(Some(tf!(
+                    "カメラを開始できません: {e}",
+                    "Cannot start the camera: {e}"
+                )));
                 return;
             }
             let mut converter = FrameConverter::default();
@@ -270,7 +301,10 @@ pub fn start_camera_capture(
                         errors += 1;
                         if errors > 30 {
                             let _ = cam.stop_stream();
-                            on_end(Some(tf!("カメラから映像を取得できません: {e}", "Cannot get video from the camera: {e}")));
+                            on_end(Some(tf!(
+                                "カメラから映像を取得できません: {e}",
+                                "Cannot get video from the camera: {e}"
+                            )));
                             return;
                         }
                         std::thread::sleep(Duration::from_millis(30));
@@ -278,7 +312,9 @@ pub fn start_camera_capture(
                     }
                 };
                 errors = 0;
-                let Ok(img) = frame.decode_image::<RgbFormat>() else { continue };
+                let Ok(img) = frame.decode_image::<RgbFormat>() else {
+                    continue;
+                };
                 let (w, h) = (img.width() as i32, img.height() as i32);
                 if let Some(buf) = converter.rgb_to_i420(img.as_raw(), w, h) {
                     video.capture_frame(&VideoFrame {
@@ -293,7 +329,10 @@ pub fn start_camera_capture(
             on_end(None);
         })
         .expect("spawn camera thread");
-    CaptureThread { stop, handle: Some(handle) }
+    CaptureThread {
+        stop,
+        handle: Some(handle),
+    }
 }
 
 #[derive(Default)]
@@ -342,7 +381,17 @@ impl FrameConverter {
 
 /// 映像ソースを作る（解像度は目安。実際のフレームサイズに追従する）
 pub fn new_video_source(screencast: bool) -> NativeVideoSource {
-    let res = if screencast { VideoResolution { width: 1920, height: 1080 } } else { VideoResolution { width: 1280, height: 720 } };
+    let res = if screencast {
+        VideoResolution {
+            width: 1920,
+            height: 1080,
+        }
+    } else {
+        VideoResolution {
+            width: 1280,
+            height: 720,
+        }
+    };
     NativeVideoSource::new(res, screencast)
 }
 

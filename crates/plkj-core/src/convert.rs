@@ -1,14 +1,14 @@
 //! matrix-sdk-ui のタイムライン項目をUI用モデルへ変換する。
 
-use plkj_i18n::{t, tf};
 use matrix_sdk::ruma::{
-    events::room::{MediaSource, message::MessageType},
     MilliSecondsSinceUnixEpoch,
+    events::room::{MediaSource, message::MessageType},
 };
 use matrix_sdk_ui::timeline::{
-    EventSendState, EventTimelineItem, MembershipChange, MsgLikeKind, TimelineDetails, TimelineItem,
-    TimelineItemContent, TimelineItemKind, VirtualTimelineItem,
+    EventSendState, EventTimelineItem, MembershipChange, MsgLikeKind, TimelineDetails,
+    TimelineItem, TimelineItemContent, TimelineItemKind, VirtualTimelineItem,
 };
+use plkj_i18n::{t, tf};
 
 use crate::{
     model::*,
@@ -20,7 +20,10 @@ pub fn media_ref(source: &MediaSource) -> MediaRef {
         MediaSource::Plain(uri) => uri.to_string(),
         MediaSource::Encrypted(file) => file.url.to_string(),
     };
-    MediaRef { uri, source_json: serde_json::to_string(source).unwrap_or_default() }
+    MediaRef {
+        uri,
+        source_json: serde_json::to_string(source).unwrap_or_default(),
+    }
 }
 
 pub fn media_ref_from_mxc(uri: &matrix_sdk::ruma::MxcUri) -> MediaRef {
@@ -37,7 +40,10 @@ fn ts(t: MilliSecondsSinceUnixEpoch) -> u64 {
 
 pub fn sender_name(item: &EventTimelineItem) -> String {
     match item.sender_profile() {
-        TimelineDetails::Ready(p) => p.display_name.clone().unwrap_or_else(|| item.sender().to_string()),
+        TimelineDetails::Ready(p) => p
+            .display_name
+            .clone()
+            .unwrap_or_else(|| item.sender().to_string()),
         _ => item.sender().to_string(),
     }
 }
@@ -48,18 +54,49 @@ fn message_body(msgtype: &MessageType) -> (MessageBody, String) {
             let rich = t
                 .formatted
                 .as_ref()
-                .filter(|f| f.format == matrix_sdk::ruma::events::room::message::MessageFormat::Html)
+                .filter(|f| {
+                    f.format == matrix_sdk::ruma::events::room::message::MessageFormat::Html
+                })
                 .map(|f| RichText::from_html(&f.body))
                 .unwrap_or_else(|| RichText::plain(&t.body));
-            (MessageBody::Text { rich, emote: false, notice: false }, t.body.clone())
+            (
+                MessageBody::Text {
+                    rich,
+                    emote: false,
+                    notice: false,
+                },
+                t.body.clone(),
+            )
         }
         MessageType::Emote(t) => {
-            let rich = t.formatted.as_ref().map(|f| RichText::from_html(&f.body)).unwrap_or_else(|| RichText::plain(&t.body));
-            (MessageBody::Text { rich, emote: true, notice: false }, t.body.clone())
+            let rich = t
+                .formatted
+                .as_ref()
+                .map(|f| RichText::from_html(&f.body))
+                .unwrap_or_else(|| RichText::plain(&t.body));
+            (
+                MessageBody::Text {
+                    rich,
+                    emote: true,
+                    notice: false,
+                },
+                t.body.clone(),
+            )
         }
         MessageType::Notice(t) => {
-            let rich = t.formatted.as_ref().map(|f| RichText::from_html(&f.body)).unwrap_or_else(|| RichText::plain(&t.body));
-            (MessageBody::Text { rich, emote: false, notice: true }, t.body.clone())
+            let rich = t
+                .formatted
+                .as_ref()
+                .map(|f| RichText::from_html(&f.body))
+                .unwrap_or_else(|| RichText::plain(&t.body));
+            (
+                MessageBody::Text {
+                    rich,
+                    emote: false,
+                    notice: true,
+                },
+                t.body.clone(),
+            )
         }
         MessageType::Image(i) => {
             let info = i.info.as_deref();
@@ -67,23 +104,35 @@ fn message_body(msgtype: &MessageType) -> (MessageBody, String) {
                 MessageBody::Image {
                     caption: i.body.clone(),
                     media: media_ref(&i.source),
-                    thumbnail: info.and_then(|x| x.thumbnail_source.as_ref()).map(media_ref),
+                    thumbnail: info
+                        .and_then(|x| x.thumbnail_source.as_ref())
+                        .map(media_ref),
                     width: info.and_then(|x| x.width).map(|w| u64::from(w) as u32),
                     height: info.and_then(|x| x.height).map(|h| u64::from(h) as u32),
                     mimetype: info.and_then(|x| x.mimetype.clone()),
                 },
-                format!("🖼 {}", i.body),
+                tf!("画像: {}", "Image: {}", i.body),
             )
         }
         MessageType::Video(v) => (
             MessageBody::Video {
                 caption: v.body.clone(),
                 media: media_ref(&v.source),
-                thumbnail: v.info.as_deref().and_then(|x| x.thumbnail_source.as_ref()).map(media_ref),
+                thumbnail: v
+                    .info
+                    .as_deref()
+                    .and_then(|x| x.thumbnail_source.as_ref())
+                    .map(media_ref),
             },
-            format!("🎬 {}", v.body),
+            tf!("動画: {}", "Video: {}", v.body),
         ),
-        MessageType::Audio(a) => (MessageBody::Audio { caption: a.body.clone(), media: media_ref(&a.source) }, format!("🔊 {}", a.body)),
+        MessageType::Audio(a) => (
+            MessageBody::Audio {
+                caption: a.body.clone(),
+                media: media_ref(&a.source),
+            },
+            tf!("音声: {}", "Audio: {}", a.body),
+        ),
         MessageType::File(f) => {
             let name = f.filename.clone().unwrap_or_else(|| f.body.clone());
             (
@@ -93,10 +142,13 @@ fn message_body(msgtype: &MessageType) -> (MessageBody, String) {
                     size: f.info.as_deref().and_then(|x| x.size).map(u64::from),
                     mimetype: f.info.as_deref().and_then(|x| x.mimetype.clone()),
                 },
-                format!("📎 {name}"),
+                tf!("ファイル: {name}", "File: {name}"),
             )
         }
-        other => (MessageBody::Other(other.body().to_string()), other.body().to_string()),
+        other => (
+            MessageBody::Other(other.body().to_string()),
+            other.body().to_string(),
+        ),
     }
 }
 
@@ -106,13 +158,21 @@ pub fn content_summary(content: &TimelineItemContent) -> Option<String> {
         TimelineItemContent::MsgLike(m) => Some(match &m.kind {
             MsgLikeKind::Message(msg) => message_body(msg.msgtype()).1,
             MsgLikeKind::Sticker(s) => tf!("[スタンプ] {}", "[Sticker] {}", s.content().body),
-            MsgLikeKind::Poll(p) => tf!("[投票] {}", "[Poll] {}", p.fallback_text().unwrap_or_default()),
+            MsgLikeKind::Poll(p) => tf!(
+                "[投票] {}",
+                "[Poll] {}",
+                p.fallback_text().unwrap_or_default()
+            ),
             MsgLikeKind::Redacted => t!("メッセージは削除されました", "Message deleted").into(),
-            MsgLikeKind::UnableToDecrypt(_) => t!("🔒 復号できないメッセージ", "🔒 Unable to decrypt message").into(),
+            MsgLikeKind::UnableToDecrypt(_) => {
+                t!("🔒 復号できないメッセージ", "🔒 Unable to decrypt message").into()
+            }
             MsgLikeKind::Other(_) => return None,
             MsgLikeKind::LiveLocation(_) => return None,
         }),
-        TimelineItemContent::CallInvite | TimelineItemContent::RtcNotification { .. } => Some(t!("通話を開始しました", "Started a call").into()),
+        TimelineItemContent::CallInvite | TimelineItemContent::RtcNotification { .. } => {
+            Some(t!("通話を開始しました", "Started a call").into())
+        }
         _ => None,
     }
 }
@@ -129,7 +189,10 @@ fn membership_text(name: &str, change: Option<&MembershipChange>) -> Option<Stri
         M::Invited => tf!("{name} が招待されました", "{name} was invited"),
         M::InvitationAccepted => tf!("{name} が招待を受諾しました", "{name} accepted the invite"),
         M::InvitationRejected => tf!("{name} が招待を拒否しました", "{name} declined the invite"),
-        M::InvitationRevoked => tf!("{name} への招待が取り消されました", "{name}'s invite was revoked"),
+        M::InvitationRevoked => tf!(
+            "{name} への招待が取り消されました",
+            "{name}'s invite was revoked"
+        ),
         M::Knocked => tf!("{name} が参加をリクエストしました", "{name} asked to join"),
         _ => return None,
     })
@@ -145,7 +208,10 @@ pub fn convert_item(item: &TimelineItem, ctx: &ConvertCtx<'_>) -> Option<Timelin
     let id = item.unique_id().0.to_string();
     match item.kind() {
         TimelineItemKind::Virtual(v) => match v {
-            VirtualTimelineItem::DateDivider(t) => Some(TimelineEntry::DateDivider { id, timestamp: ts(*t) }),
+            VirtualTimelineItem::DateDivider(t) => Some(TimelineEntry::DateDivider {
+                id,
+                timestamp: ts(*t),
+            }),
             VirtualTimelineItem::ReadMarker => Some(TimelineEntry::ReadMarker),
             VirtualTimelineItem::TimelineStart => Some(TimelineEntry::TimelineStart),
             #[allow(unreachable_patterns)]
@@ -155,7 +221,11 @@ pub fn convert_item(item: &TimelineItem, ctx: &ConvertCtx<'_>) -> Option<Timelin
     }
 }
 
-fn convert_event(id: String, ev: &EventTimelineItem, ctx: &ConvertCtx<'_>) -> Option<TimelineEntry> {
+fn convert_event(
+    id: String,
+    ev: &EventTimelineItem,
+    ctx: &ConvertCtx<'_>,
+) -> Option<TimelineEntry> {
     let name = sender_name(ev);
     let timestamp = ts(ev.timestamp());
     match ev.content() {
@@ -165,13 +235,21 @@ fn convert_event(id: String, ev: &EventTimelineItem, ctx: &ConvertCtx<'_>) -> Op
                 MsgLikeKind::Sticker(s) => {
                     let c = s.content();
                     (
-                        MessageBody::Sticker { body: c.body.clone(), media: media_ref_from_sticker(c) },
+                        MessageBody::Sticker {
+                            body: c.body.clone(),
+                            media: media_ref_from_sticker(c),
+                        },
                         tf!("[スタンプ] {}", "[Sticker] {}", c.body),
                     )
                 }
                 MsgLikeKind::Poll(p) => {
                     let q = p.fallback_text().unwrap_or_default();
-                    (MessageBody::Poll { question: q.clone() }, q)
+                    (
+                        MessageBody::Poll {
+                            question: q.clone(),
+                        },
+                        q,
+                    )
                 }
                 MsgLikeKind::Redacted => (MessageBody::Redacted, String::new()),
                 MsgLikeKind::UnableToDecrypt(_) => (MessageBody::UnableToDecrypt, String::new()),
@@ -194,14 +272,21 @@ fn convert_event(id: String, ev: &EventTimelineItem, ctx: &ConvertCtx<'_>) -> Op
                 let (sender, body) = match &r.event {
                     TimelineDetails::Ready(e) => {
                         let s = match &e.sender_profile {
-                            TimelineDetails::Ready(p) => p.display_name.clone().unwrap_or_else(|| e.sender.to_string()),
+                            TimelineDetails::Ready(p) => p
+                                .display_name
+                                .clone()
+                                .unwrap_or_else(|| e.sender.to_string()),
                             _ => e.sender.to_string(),
                         };
                         (Some(s), content_summary(&e.content))
                     }
                     _ => (None, None),
                 };
-                ReplyPreview { event_id: r.event_id.to_string(), sender, body }
+                ReplyPreview {
+                    event_id: r.event_id.to_string(),
+                    sender,
+                    body,
+                }
             });
             let send_state = match ev.send_state() {
                 Some(EventSendState::NotSentYet { .. }) => SendState::Sending,
@@ -209,7 +294,11 @@ fn convert_event(id: String, ev: &EventTimelineItem, ctx: &ConvertCtx<'_>) -> Op
                 Some(EventSendState::Sent { .. }) | None => SendState::Sent,
             };
             let read_by = if ctx.show_read_receipts {
-                ev.read_receipts().keys().filter(|u| u.as_str() != ctx.own_user_id).map(|u| u.to_string()).collect()
+                ev.read_receipts()
+                    .keys()
+                    .filter(|u| u.as_str() != ctx.own_user_id)
+                    .map(|u| u.to_string())
+                    .collect()
             } else {
                 Vec::new()
             };
@@ -220,12 +309,28 @@ fn convert_event(id: String, ev: &EventTimelineItem, ctx: &ConvertCtx<'_>) -> Op
             let shield_warning = {
                 use matrix_sdk_ui::timeline::TimelineEventShieldState as S;
                 match ev.get_shield(false) {
-                    S::Red { .. } => Some(t!("未認証のデバイスから送信されました", "Sent from an unverified device").to_string()),
-                    S::Grey { .. } => Some(t!("このメッセージの真正性を確認できません", "The authenticity of this message cannot be confirmed").to_string()),
+                    S::Red { .. } => Some(
+                        t!(
+                            "未認証のデバイスから送信されました",
+                            "Sent from an unverified device"
+                        )
+                        .to_string(),
+                    ),
+                    S::Grey { .. } => Some(
+                        t!(
+                            "このメッセージの真正性を確認できません",
+                            "The authenticity of this message cannot be confirmed"
+                        )
+                        .to_string(),
+                    ),
                     _ => None,
                 }
             };
-            let links = if matches!(body, MessageBody::Text { .. }) { extract_urls(&plain) } else { Vec::new() };
+            let links = if matches!(body, MessageBody::Text { .. }) {
+                extract_urls(&plain)
+            } else {
+                Vec::new()
+            };
             Some(TimelineEntry::Message(Box::new(MessageItem {
                 id,
                 event_id: ev.event_id().map(|e| e.to_string()),
@@ -252,40 +357,90 @@ fn convert_event(id: String, ev: &EventTimelineItem, ctx: &ConvertCtx<'_>) -> Op
             if !ctx.show_join_leave {
                 return None;
             }
-            let who = change.display_name().unwrap_or_else(|| change.user_id().to_string());
+            let who = change
+                .display_name()
+                .unwrap_or_else(|| change.user_id().to_string());
             let text = membership_text(&who, change.change().as_ref())?;
-            Some(TimelineEntry::State { id, text, timestamp, is_membership: true })
+            Some(TimelineEntry::State {
+                id,
+                text,
+                timestamp,
+                is_membership: true,
+            })
         }
         TimelineItemContent::ProfileChange(p) => {
             let text = if let Some(dn) = p.displayname_change() {
                 match (&dn.old, &dn.new) {
-                    (Some(o), Some(n)) => tf!("{o} が表示名を {n} に変更しました", "{o} changed their display name to {n}"),
-                    (None, Some(n)) => tf!("{} が表示名を {n} に設定しました", "{} set their display name to {n}", p.user_id()),
-                    (Some(o), None) => tf!("{o} が表示名を削除しました", "{o} removed their display name"),
+                    (Some(o), Some(n)) => tf!(
+                        "{o} が表示名を {n} に変更しました",
+                        "{o} changed their display name to {n}"
+                    ),
+                    (None, Some(n)) => tf!(
+                        "{} が表示名を {n} に設定しました",
+                        "{} set their display name to {n}",
+                        p.user_id()
+                    ),
+                    (Some(o), None) => tf!(
+                        "{o} が表示名を削除しました",
+                        "{o} removed their display name"
+                    ),
                     _ => return None,
                 }
             } else if p.avatar_url_change().is_some() {
-                tf!("{name} がアバターを変更しました", "{name} changed their avatar")
+                tf!(
+                    "{name} がアバターを変更しました",
+                    "{name} changed their avatar"
+                )
             } else {
                 return None;
             };
-            Some(TimelineEntry::State { id, text, timestamp, is_membership: true })
+            Some(TimelineEntry::State {
+                id,
+                text,
+                timestamp,
+                is_membership: true,
+            })
         }
         TimelineItemContent::OtherState(s) => {
             use matrix_sdk_ui::timeline::AnyOtherStateEventContentChange as C;
             let text = match s.content() {
-                C::RoomName(_) => tf!("{name} がルーム名を変更しました", "{name} changed the room name"),
-                C::RoomTopic(_) => tf!("{name} がトピックを変更しました", "{name} changed the topic"),
-                C::RoomAvatar(_) => tf!("{name} がルームのアバターを変更しました", "{name} changed the room avatar"),
-                C::RoomEncryption(_) => t!("このルームはエンドツーエンド暗号化されています", "This room is end-to-end encrypted").to_string(),
+                C::RoomName(_) => tf!(
+                    "{name} がルーム名を変更しました",
+                    "{name} changed the room name"
+                ),
+                C::RoomTopic(_) => tf!(
+                    "{name} がトピックを変更しました",
+                    "{name} changed the topic"
+                ),
+                C::RoomAvatar(_) => tf!(
+                    "{name} がルームのアバターを変更しました",
+                    "{name} changed the room avatar"
+                ),
+                C::RoomEncryption(_) => t!(
+                    "このルームはエンドツーエンド暗号化されています",
+                    "This room is end-to-end encrypted"
+                )
+                .to_string(),
                 C::RoomCreate(_) => tf!("{name} がルームを作成しました", "{name} created the room"),
-                C::RoomPinnedEvents(_) => tf!("{name} がピン留めを変更しました", "{name} changed the pinned messages"),
+                C::RoomPinnedEvents(_) => tf!(
+                    "{name} がピン留めを変更しました",
+                    "{name} changed the pinned messages"
+                ),
                 _ => return None,
             };
-            Some(TimelineEntry::State { id, text, timestamp, is_membership: false })
+            Some(TimelineEntry::State {
+                id,
+                text,
+                timestamp,
+                is_membership: false,
+            })
         }
         TimelineItemContent::CallInvite | TimelineItemContent::RtcNotification { .. } => {
-            Some(TimelineEntry::Call { id, sender_name: name, timestamp })
+            Some(TimelineEntry::Call {
+                id,
+                sender_name: name,
+                timestamp,
+            })
         }
         _ => None,
     }
@@ -297,6 +452,9 @@ fn media_ref_from_sticker(c: &matrix_sdk::ruma::events::sticker::StickerEventCon
         StickerMediaSource::Plain(uri) => media_ref(&MediaSource::Plain(uri.clone())),
         StickerMediaSource::Encrypted(f) => media_ref(&MediaSource::Encrypted(f.clone())),
         #[allow(unreachable_patterns)]
-        _ => MediaRef { uri: String::new(), source_json: String::new() },
+        _ => MediaRef {
+            uri: String::new(),
+            source_json: String::new(),
+        },
     }
 }

@@ -1,16 +1,21 @@
 //! モーダル・ポップアップメニュー・トースト。
 
-use plkj_i18n::{t, tf};
-use gpui::{AnyElement, ClipboardItem, Context, FontWeight, ImageSource, IntoElement, MouseButton, ObjectFit, SharedString, Window, Anchor, anchored, deferred, div, img, point, prelude::*, px};
+use gpui::{
+    Anchor, AnyElement, ClipboardItem, Context, FontWeight, ImageSource, IntoElement, MouseButton,
+    ObjectFit, SharedString, Window, anchored, deferred, div, img, point, prelude::*, px,
+};
 use plkj_call::{CallCommand, REACTIONS};
 use plkj_core::{Command, model::*, settings::RoomNotifyMode};
+use plkj_i18n::{t, tf};
 
 use crate::{
     app::{AppView, MenuKind, Modal, OpenMenu, SettingsTab, Toast},
     icons::Icon,
     media::MediaState,
     theme::Theme,
-    widgets::{ButtonKind, avatar, button, field, icon, menu_frame, menu_item, modal_frame, toggle},
+    widgets::{
+        ButtonKind, avatar, button, field, icon, menu_frame, menu_item, modal_frame, toggle,
+    },
 };
 
 fn buttons_row() -> gpui::Div {
@@ -22,24 +27,53 @@ fn text_block(s: impl Into<SharedString>, t: &Theme) -> gpui::Div {
 }
 
 fn menu_label(s: &str, t: &Theme) -> gpui::Div {
-    div().px_3().pt_2().pb_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(t.text_faint).child(s.to_string())
+    div()
+        .px_3()
+        .pt_2()
+        .pb_1()
+        .text_xs()
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(t.text_faint)
+        .child(s.to_string())
 }
 
 fn menu_sep(t: &Theme) -> gpui::Div {
     div().h(px(1.)).my_1().bg(t.border)
 }
 
-fn check_item(id: impl Into<gpui::ElementId>, label: impl Into<SharedString>, checked: bool, t: &Theme) -> gpui::Stateful<gpui::Div> {
-    menu_item(id, Some(if checked { Icon::Check } else { Icon::Blank }), label, false, t)
+fn check_item(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<SharedString>,
+    checked: bool,
+    t: &Theme,
+) -> gpui::Stateful<gpui::Div> {
+    menu_item(
+        id,
+        Some(if checked { Icon::Check } else { Icon::Blank }),
+        label,
+        false,
+        t,
+    )
 }
 
 impl AppView {
     // ======================= モーダル =======================
 
-    pub fn render_modal(&mut self, m: Modal, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub fn render_modal(
+        &mut self,
+        m: Modal,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let t = cx.global::<Theme>().clone();
         // 誤って閉じると困るものは背景クリックで閉じない
-        let backdrop_closes = !matches!(m, Modal::RecoveryKey(_) | Modal::Verification | Modal::IncomingCall { .. } | Modal::VerifyThisDevice);
+        let backdrop_closes = !matches!(
+            m,
+            Modal::RecoveryKey(_)
+                | Modal::Verification
+                | Modal::IncomingCall { .. }
+                | Modal::VerifyThisDevice
+        );
         let content: AnyElement = match m {
             Modal::CreateRoom { encrypted } => modal_frame(t!("新しい部屋を作成", "Create a new room"), px(460.), &t)
                 .child(field(Some(t!("名前", "Name")), self.inputs.modal_a.clone(), &t))
@@ -283,9 +317,10 @@ impl AppView {
                 .child(text_block(t!("このメッセージを削除しますか？ 全員の画面から消えます。", "Delete this message? It will be removed for everyone."), &t))
                 .child(self.ok_cancel(t!("削除", "Delete"), ButtonKind::Danger, &t, cx))
                 .into_any_element(),
-            Modal::IncomingCall { room_id, sender, video } => {
+            Modal::IncomingCall { room_id, sender, video, notification_id, .. } => {
                 let room_name = self.rooms.iter().find(|r| r.room_id == room_id.as_str()).map(|r| r.name.clone()).unwrap_or_default();
                 let rid = room_id.to_string();
+                let decline_room = room_id.clone();
                 modal_frame(t!("着信", "Incoming call"), px(380.), &t)
                     .child(
                         div()
@@ -304,8 +339,9 @@ impl AppView {
                             .justify_center()
                             .gap_6()
                             .child(
-                                round_action("call-decline", Icon::PhoneOff, t!("拒否", "Decline"), t.danger).on_click(cx.listener(|this, _, window, cx| {
+                                round_action("call-decline", Icon::PhoneOff, t!("拒否", "Decline"), t.danger).on_click(cx.listener(move |this, _, window, cx| {
                                     this.modal = None;
+                                    this.call_cmd(CallCommand::Decline { room_id: decline_room.clone(), notification_id: notification_id.clone() });
                                     this.focus_handle.focus(window, cx);
                                     cx.notify();
                                 })),
@@ -330,21 +366,68 @@ impl AppView {
             .justify_center()
             .bg(t.overlay)
             .occlude()
-            .when(backdrop_closes, |d| d.on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))))
-            .child(div().id("modal-content").on_click(|_, _, cx| cx.stop_propagation()).child(content))
+            .when(backdrop_closes, |d| {
+                d.on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))
+            })
+            .child(
+                div()
+                    .id("modal-content")
+                    .on_click(|_, _, cx| cx.stop_propagation())
+                    .child(content),
+            )
     }
 
-    fn ok_cancel(&self, ok: &'static str, kind: ButtonKind, t: &Theme, cx: &mut Context<Self>) -> gpui::Div {
+    fn ok_cancel(
+        &self,
+        ok: &'static str,
+        kind: ButtonKind,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         buttons_row()
-            .child(button("modal-cancel", t!("キャンセル", "Cancel"), ButtonKind::Secondary, t).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))))
-            .child(button("modal-ok", ok, kind, t).on_click(cx.listener(|this, _, window, cx| this.submit_modal(window, cx))))
+            .child(
+                button(
+                    "modal-cancel",
+                    t!("キャンセル", "Cancel"),
+                    ButtonKind::Secondary,
+                    t,
+                )
+                .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))),
+            )
+            .child(
+                button("modal-ok", ok, kind, t)
+                    .on_click(cx.listener(|this, _, window, cx| this.submit_modal(window, cx))),
+            )
     }
 
-    fn user_result_list(&self, invite_to: Option<RoomId>, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mut list = div().id("user-results").flex().flex_col().max_h(px(280.)).overflow_y_scroll();
+    fn user_result_list(
+        &self,
+        invite_to: Option<RoomId>,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let mut list = div()
+            .id("user-results")
+            .flex()
+            .flex_col()
+            .max_h(px(280.))
+            .overflow_y_scroll();
         if self.user_results.is_empty() {
             let typed = self.inputs.modal_a.read(cx).text().trim().len();
-            list = list.child(text_block(if typed >= 2 { t!("見つかりません。@user:example.com の形式で入力すると直接指定できます。", "Not found. Enter @user:example.com to specify a user directly.") } else { t!("2文字以上入力すると検索します", "Type at least 2 characters to search") }, t));
+            list = list.child(text_block(
+                if typed >= 2 {
+                    t!(
+                        "見つかりません。@user:example.com の形式で入力すると直接指定できます。",
+                        "Not found. Enter @user:example.com to specify a user directly."
+                    )
+                } else {
+                    t!(
+                        "2文字以上入力すると検索します",
+                        "Type at least 2 characters to search"
+                    )
+                },
+                t,
+            ));
         }
         for u in self.user_results.clone() {
             let name = u.display_name.clone().unwrap_or_else(|| u.user_id.clone());
@@ -364,28 +447,55 @@ impl AppView {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         match &target {
                             Some(room) => {
-                                this.core.send(Command::Invite { room_id: room.clone(), user_id: uid.clone() });
+                                this.core.send(Command::Invite {
+                                    room_id: room.clone(),
+                                    user_id: uid.clone(),
+                                });
                                 this.core.send(Command::LoadRoomDetails(room.clone()));
                             }
-                            None => this.core.send(Command::CreateDm { user_id: uid.clone() }),
+                            None => this.core.send(Command::CreateDm {
+                                user_id: uid.clone(),
+                            }),
                         }
                         this.modal = None;
                         this.focus_handle.focus(window, cx);
                         cx.notify();
                     }))
-                    .child(avatar(&name, self.media_image(&u.avatar, Some((96, 96))), px(32.)))
-                    .child(div().flex().flex_col().min_w_0().child(div().text_sm().truncate().child(name)).child(div().text_xs().text_color(t.text_faint).truncate().child(u.user_id.clone()))),
+                    .child(avatar(
+                        &name,
+                        self.media_image(&u.avatar, Some((96, 96))),
+                        px(32.),
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .min_w_0()
+                            .child(div().text_sm().truncate().child(name))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(t.text_faint)
+                                    .truncate()
+                                    .child(u.user_id.clone()),
+                            ),
+                    ),
             );
         }
         list
     }
 
     fn render_verification(&mut self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let me = self.account.as_ref().map(|a| a.user_id.clone()).unwrap_or_default();
+        let me = self
+            .account
+            .as_ref()
+            .map(|a| a.user_id.clone())
+            .unwrap_or_default();
         let v = self.verification.clone();
         let frame = modal_frame(t!("デバイスの認証", "Device verification"), px(520.), t);
         let cancel = |id: &'static str, label: &'static str, cx: &mut Context<Self>| {
-            button(id, label, ButtonKind::Secondary, t).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))
+            button(id, label, ButtonKind::Secondary, t)
+                .on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))
         };
         let body: AnyElement = match v {
             None | Some(VerificationView::Requested { .. }) => div()
@@ -483,18 +593,58 @@ impl AppView {
 
     /// 認証中の相手（自分のデバイス同士なら自分）
     fn verification_user(&self, me: &str) -> String {
-        self.verification_peer.clone().unwrap_or_else(|| me.to_string())
+        self.verification_peer
+            .clone()
+            .unwrap_or_else(|| me.to_string())
     }
 
     // ======================= メニュー =======================
 
-    pub fn render_menu(&mut self, m: OpenMenu, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    pub fn render_menu(
+        &mut self,
+        m: OpenMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let t = cx.global::<Theme>().clone();
         let items: AnyElement = match m.kind.clone() {
             MenuKind::Compose => menu_frame(&t)
-                .child(menu_item("m-newroom", Some(Icon::Hash), t!("新しい部屋", "New room"), false, &t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::CreateRoom { encrypted: true }, window, cx))))
-                .child(menu_item("m-dm", Some(Icon::User), t!("ダイレクトメッセージを開始", "Start a direct message"), false, &t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::StartDm, window, cx))))
-                .child(menu_item("m-join", Some(Icon::Compass), t!("部屋に参加", "Join a room"), false, &t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::JoinRoom, window, cx))))
+                .child(
+                    menu_item(
+                        "m-newroom",
+                        Some(Icon::Hash),
+                        t!("新しい部屋", "New room"),
+                        false,
+                        &t,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_modal(Modal::CreateRoom { encrypted: true }, window, cx)
+                    })),
+                )
+                .child(
+                    menu_item(
+                        "m-dm",
+                        Some(Icon::User),
+                        t!("ダイレクトメッセージを開始", "Start a direct message"),
+                        false,
+                        &t,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_modal(Modal::StartDm, window, cx)
+                    })),
+                )
+                .child(
+                    menu_item(
+                        "m-join",
+                        Some(Icon::Compass),
+                        t!("部屋に参加", "Join a room"),
+                        false,
+                        &t,
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_modal(Modal::JoinRoom, window, cx)
+                    })),
+                )
                 .into_any_element(),
             MenuKind::Room(room_id) => self.room_menu(room_id, &t, cx),
             MenuKind::Message { room_id, item } => self.message_menu(room_id, *item, &t, cx),
@@ -504,15 +654,34 @@ impl AppView {
                 let d = self.call_ui.devices.clone();
                 let mut f = menu_frame(&t).child(menu_label(t!("カメラ", "Camera"), &t));
                 if d.cameras.is_empty() {
-                    f = f.child(div().px_3().py_2().text_sm().text_color(t.text_muted).child(t!("カメラが見つかりません", "No camera found")));
+                    f = f.child(
+                        div()
+                            .px_3()
+                            .py_2()
+                            .text_sm()
+                            .text_color(t.text_muted)
+                            .child(t!("カメラが見つかりません", "No camera found")),
+                    );
                 }
                 for c in d.cameras {
                     let idx = c.index;
-                    f = f.child(check_item(SharedString::from(format!("cm-{idx}")), c.name.clone(), d.selected_camera == Some(idx), &t).on_click(cx.listener(move |this, _, window, cx| {
-                        this.call_cmd(CallCommand::SelectCamera(idx));
-                        this.update_settings(window, cx, |s| s.media.camera = Some(idx.to_string()));
-                        this.menu = None;
-                    })));
+                    f = f.child(
+                        check_item(
+                            SharedString::from(format!("cm-{idx}")),
+                            c.name.clone(),
+                            d.selected_camera == Some(idx),
+                            &t,
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.call_cmd(CallCommand::SelectCamera(idx));
+                                this.update_settings(window, cx, |s| {
+                                    s.media.camera = Some(idx.to_string())
+                                });
+                                this.menu = None;
+                            },
+                        )),
+                    );
                 }
                 f.into_any_element()
             }
@@ -542,11 +711,24 @@ impl AppView {
                 menu_frame(&t)
                     .child(row)
                     .child(menu_sep(&t))
-                    .child(menu_item("cr-hand", Some(Icon::Hand), if raised { t!("手を下ろす", "Lower hand") } else { t!("手を挙げる", "Raise hand") }, false, &t).on_click(cx.listener(move |this, _, _, cx| {
-                        this.call_cmd(CallCommand::SetHandRaised(!raised));
-                        this.menu = None;
-                        cx.notify();
-                    })))
+                    .child(
+                        menu_item(
+                            "cr-hand",
+                            Some(Icon::Hand),
+                            if raised {
+                                t!("手を下ろす", "Lower hand")
+                            } else {
+                                t!("手を挙げる", "Raise hand")
+                            },
+                            false,
+                            &t,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.call_cmd(CallCommand::SetHandRaised(!raised));
+                            this.menu = None;
+                            cx.notify();
+                        })),
+                    )
                     .into_any_element()
             }
             MenuKind::CallMore => {
@@ -580,21 +762,34 @@ impl AppView {
             .absolute()
             .inset_0()
             .occlude()
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
-                this.menu = None;
-                cx.notify();
-            }))
-            .on_mouse_down(MouseButton::Right, cx.listener(|this, _, _, cx| {
-                this.menu = None;
-                cx.notify();
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    this.menu = None;
+                    cx.notify();
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _, _, cx| {
+                    this.menu = None;
+                    cx.notify();
+                }),
+            )
             .child(deferred(
                 {
                     // 通話バーのメニューはボタンを隠さないよう上向きに開く
-                    let upward = matches!(m.kind, MenuKind::CallMic | MenuKind::CallCamera | MenuKind::CallReactions | MenuKind::CallMore);
+                    let upward = matches!(
+                        m.kind,
+                        MenuKind::CallMic
+                            | MenuKind::CallCamera
+                            | MenuKind::CallReactions
+                            | MenuKind::CallMore
+                    );
                     let a = anchored().snap_to_window_with_margin(px(8.));
                     if upward {
-                        a.anchor(Anchor::BottomLeft).position(point(m.position.x, m.position.y - px(30.)))
+                        a.anchor(Anchor::BottomLeft)
+                            .position(point(m.position.x, m.position.y - px(30.)))
                     } else {
                         a.position(m.position)
                     }
@@ -611,155 +806,376 @@ impl AppView {
 
     fn room_menu(&mut self, room_id: RoomId, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let room = self.rooms.iter().find(|r| r.room_id == room_id).cloned();
-        let invited = room.as_ref().is_some_and(|r| r.membership == Membership::Invited);
+        let invited = room
+            .as_ref()
+            .is_some_and(|r| r.membership == Membership::Invited);
         let mode = self.settings.room_notify_mode(&room_id);
         let mut f = menu_frame(t);
         if invited {
             let (a, b) = (room_id.clone(), room_id.clone());
             return f
-                .child(menu_item("rm-accept", Some(Icon::Check), t!("参加する", "Join"), false, t).on_click(cx.listener(move |this, _, _, cx| {
-                    this.core.send(Command::AcceptInvite(a.clone()));
-                    this.menu = None;
-                    cx.notify();
-                })))
-                .child(menu_item("rm-reject", Some(Icon::Close), t!("拒否する", "Decline"), true, t).on_click(cx.listener(move |this, _, _, cx| {
-                    this.core.send(Command::RejectInvite(b.clone()));
-                    this.menu = None;
-                    cx.notify();
-                })))
+                .child(
+                    menu_item(
+                        "rm-accept",
+                        Some(Icon::Check),
+                        t!("参加する", "Join"),
+                        false,
+                        t,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.core.send(Command::AcceptInvite(a.clone()));
+                        this.menu = None;
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    menu_item(
+                        "rm-reject",
+                        Some(Icon::Close),
+                        t!("拒否する", "Decline"),
+                        true,
+                        t,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.core.send(Command::RejectInvite(b.clone()));
+                        this.menu = None;
+                        cx.notify();
+                    })),
+                )
                 .into_any_element();
         }
         let r1 = room_id.clone();
-        f = f.child(menu_item("rm-read", Some(Icon::Check), t!("既読にする", "Mark as read"), false, t).on_click(cx.listener(move |this, _, _, cx| {
-            this.core.send(Command::MarkRead { room_id: r1.clone() });
-            this.menu = None;
-            cx.notify();
-        })));
-        f = f.child(menu_sep(t)).child(menu_label(t!("通知", "Notifications"), t));
-        for (m, label) in [(RoomNotifyMode::Default, t!("既定の設定", "Default")), (RoomNotifyMode::All, t!("すべてのメッセージ", "All messages")), (RoomNotifyMode::MentionsOnly, t!("メンションとキーワード", "Mentions and keywords")), (RoomNotifyMode::Mute, t!("ミュート", "Mute"))] {
-            let rid = room_id.clone();
-            f = f.child(check_item(SharedString::from(format!("rm-n-{label}")), label, mode == m, t).on_click(cx.listener(move |this, _, window, cx| {
-                let rid = rid.clone();
-                this.update_settings(window, cx, |s| {
-                    if m == RoomNotifyMode::Default {
-                        s.notifications.per_room.remove(&rid);
-                    } else {
-                        s.notifications.per_room.insert(rid, m);
-                    }
+        f = f.child(
+            menu_item(
+                "rm-read",
+                Some(Icon::Check),
+                t!("既読にする", "Mark as read"),
+                false,
+                t,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.core.send(Command::MarkRead {
+                    room_id: r1.clone(),
                 });
                 this.menu = None;
-            })));
+                cx.notify();
+            })),
+        );
+        f = f
+            .child(menu_sep(t))
+            .child(menu_label(t!("通知", "Notifications"), t));
+        for (m, label) in [
+            (RoomNotifyMode::Default, t!("既定の設定", "Default")),
+            (
+                RoomNotifyMode::All,
+                t!("すべてのメッセージ", "All messages"),
+            ),
+            (
+                RoomNotifyMode::MentionsOnly,
+                t!("メンションとキーワード", "Mentions and keywords"),
+            ),
+            (RoomNotifyMode::Mute, t!("ミュート", "Mute")),
+        ] {
+            let rid = room_id.clone();
+            f = f.child(
+                check_item(
+                    SharedString::from(format!("rm-n-{label}")),
+                    label,
+                    mode == m,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let rid = rid.clone();
+                    this.update_settings(window, cx, |s| {
+                        if m == RoomNotifyMode::Default {
+                            s.notifications.per_room.remove(&rid);
+                        } else {
+                            s.notifications.per_room.insert(rid, m);
+                        }
+                    });
+                    this.menu = None;
+                })),
+            );
         }
         let (r2, r3, r4) = (room_id.clone(), room_id.clone(), room_id.clone());
-        let link = room.as_ref().and_then(|r| r.canonical_alias.clone()).unwrap_or(room_id.clone());
+        let link = room
+            .as_ref()
+            .and_then(|r| r.canonical_alias.clone())
+            .unwrap_or(room_id.clone());
         f.child(menu_sep(t))
-            .child(menu_item("rm-invite", Some(Icon::UserPlus), t!("招待", "Invite"), false, t).on_click(cx.listener(move |this, _, window, cx| this.open_modal(Modal::Invite(r2.clone()), window, cx))))
-            .child(menu_item("rm-link", Some(Icon::Link), t!("リンクをコピー", "Copy link"), false, t).on_click(cx.listener(move |this, _, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(format!("https://matrix.to/#/{}", link.replace('#', "%23"))));
-                this.menu = None;
-                this.toast(t!("コピーしました", "Copied"), false, cx);
-            })))
-            .child(menu_item("rm-info", Some(Icon::Info), t!("部屋の情報", "Room info"), false, t).on_click(cx.listener(move |this, _, window, cx| {
-                this.menu = None;
-                this.select_room(r3.clone(), window, cx);
-                this.show_info = true;
-                cx.notify();
-            })))
+            .child(
+                menu_item(
+                    "rm-invite",
+                    Some(Icon::UserPlus),
+                    t!("招待", "Invite"),
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_modal(Modal::Invite(r2.clone()), window, cx)
+                })),
+            )
+            .child(
+                menu_item(
+                    "rm-link",
+                    Some(Icon::Link),
+                    t!("リンクをコピー", "Copy link"),
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(format!(
+                        "https://matrix.to/#/{}",
+                        link.replace('#', "%23")
+                    )));
+                    this.menu = None;
+                    this.toast(t!("コピーしました", "Copied"), false, cx);
+                })),
+            )
+            .child(
+                menu_item(
+                    "rm-info",
+                    Some(Icon::Info),
+                    t!("部屋の情報", "Room info"),
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.menu = None;
+                    this.select_room(r3.clone(), window, cx);
+                    this.show_info = true;
+                    cx.notify();
+                })),
+            )
             .child(menu_sep(t))
-            .child(menu_item("rm-leave", Some(Icon::DoorExit), t!("退出", "Leave"), true, t).on_click(cx.listener(move |this, _, window, cx| this.open_modal(Modal::ConfirmLeave(r4.clone()), window, cx))))
+            .child(
+                menu_item(
+                    "rm-leave",
+                    Some(Icon::DoorExit),
+                    t!("退出", "Leave"),
+                    true,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_modal(Modal::ConfirmLeave(r4.clone()), window, cx)
+                })),
+            )
             .into_any_element()
     }
 
-    fn message_menu(&mut self, room_id: RoomId, item: MessageItem, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+    fn message_menu(
+        &mut self,
+        room_id: RoomId,
+        item: MessageItem,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let details = self.room_details.get(&room_id).cloned();
         let can_pin = details.as_ref().is_some_and(|d| d.can_pin);
-        let pinned = item.event_id.as_ref().is_some_and(|e| details.as_ref().is_some_and(|d| d.pinned.contains(e)));
+        let pinned = item
+            .event_id
+            .as_ref()
+            .is_some_and(|e| details.as_ref().is_some_and(|d| d.pinned.contains(e)));
         let can_redact = item.is_own || details.as_ref().is_some_and(|d| d.own_power_level >= 50);
         let sent = item.event_id.is_some();
         let media = match &item.body {
-            MessageBody::Image { media, caption, .. } | MessageBody::Video { media, caption, .. } | MessageBody::Audio { media, caption } => Some((media.clone(), caption.clone())),
-            MessageBody::File { media, filename, .. } => Some((media.clone(), filename.clone())),
+            MessageBody::Image { media, caption, .. }
+            | MessageBody::Video { media, caption, .. }
+            | MessageBody::Audio { media, caption } => Some((media.clone(), caption.clone())),
+            MessageBody::File {
+                media, filename, ..
+            } => Some((media.clone(), filename.clone())),
             MessageBody::Sticker { media, body } => Some((media.clone(), body.clone())),
             _ => None,
         };
         let mut f = menu_frame(t);
         if sent {
             let (r, i, e) = (room_id.clone(), item.id.clone(), item.event_id.clone());
-            f = f.child(menu_item("mm-react", Some(Icon::Smile), t!("リアクション", "Reactions"), false, t).on_click(cx.listener(move |this, _, window, cx| {
-                this.open_modal(Modal::EmojiPicker { room_id: r.clone(), item_id: i.clone(), event_id: e.clone() }, window, cx)
-            })));
+            f = f.child(
+                menu_item(
+                    "mm-react",
+                    Some(Icon::Smile),
+                    t!("リアクション", "Reactions"),
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_modal(
+                        Modal::EmojiPicker {
+                            room_id: r.clone(),
+                            item_id: i.clone(),
+                            event_id: e.clone(),
+                        },
+                        window,
+                        cx,
+                    )
+                })),
+            );
             let it = item.clone();
-            f = f.child(menu_item("mm-reply", Some(Icon::Reply), t!("返信", "Reply"), false, t).on_click(cx.listener(move |this, _, window, cx| {
-                this.editing = None;
-                this.reply_to = Some(it.clone());
-                this.menu = None;
-                this.inputs.composer.update(cx, |i, cx| i.focus(window, cx));
-                cx.notify();
-            })));
+            f = f.child(
+                menu_item("mm-reply", Some(Icon::Reply), t!("返信", "Reply"), false, t).on_click(
+                    cx.listener(move |this, _, window, cx| {
+                        this.editing = None;
+                        this.reply_to = Some(it.clone());
+                        this.menu = None;
+                        this.inputs.composer.update(cx, |i, cx| i.focus(window, cx));
+                        cx.notify();
+                    }),
+                ),
+            );
         }
         if item.is_own && item.editable {
             let it = item.clone();
-            f = f.child(menu_item("mm-edit", Some(Icon::Edit), t!("編集", "Edit"), false, t).on_click(cx.listener(move |this, _, window, cx| {
-                this.menu = None;
-                this.begin_edit(it.clone(), window, cx);
-            })));
+            f = f.child(
+                menu_item("mm-edit", Some(Icon::Edit), t!("編集", "Edit"), false, t).on_click(
+                    cx.listener(move |this, _, window, cx| {
+                        this.menu = None;
+                        this.begin_edit(it.clone(), window, cx);
+                    }),
+                ),
+            );
         }
         if can_pin && let Some(eid) = item.event_id.clone() {
             let r = room_id.clone();
-            f = f.child(menu_item("mm-pin", Some(Icon::Pin), if pinned { t!("ピン留めを外す", "Unpin") } else { t!("ピン留め", "Pin") }, false, t).on_click(cx.listener(move |this, _, _, cx| {
-                this.core.send(Command::Pin { room_id: r.clone(), event_id: eid.clone(), pin: !pinned });
-                this.core.send(Command::LoadRoomDetails(r.clone()));
-                this.menu = None;
-                cx.notify();
-            })));
+            f = f.child(
+                menu_item(
+                    "mm-pin",
+                    Some(Icon::Pin),
+                    if pinned {
+                        t!("ピン留めを外す", "Unpin")
+                    } else {
+                        t!("ピン留め", "Pin")
+                    },
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.core.send(Command::Pin {
+                        room_id: r.clone(),
+                        event_id: eid.clone(),
+                        pin: !pinned,
+                    });
+                    this.core.send(Command::LoadRoomDetails(r.clone()));
+                    this.menu = None;
+                    cx.notify();
+                })),
+            );
         }
         let text = item.plain_body.clone();
-        f = f.child(menu_item("mm-copy", Some(Icon::Copy), t!("テキストをコピー", "Copy text"), false, t).on_click(cx.listener(move |this, _, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
-            this.menu = None;
-            cx.notify();
-        })));
+        f = f.child(
+            menu_item(
+                "mm-copy",
+                Some(Icon::Copy),
+                t!("テキストをコピー", "Copy text"),
+                false,
+                t,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                this.menu = None;
+                cx.notify();
+            })),
+        );
         if let Some(eid) = item.event_id.clone() {
             let link = format!("https://matrix.to/#/{}/{}", room_id, eid);
-            f = f.child(menu_item("mm-link", Some(Icon::Link), t!("リンクをコピー", "Copy link"), false, t).on_click(cx.listener(move |this, _, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
-                this.menu = None;
-                cx.notify();
-            })));
+            f = f.child(
+                menu_item(
+                    "mm-link",
+                    Some(Icon::Link),
+                    t!("リンクをコピー", "Copy link"),
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
+                    this.menu = None;
+                    cx.notify();
+                })),
+            );
         }
         if let Some((m, name)) = media {
-            f = f.child(menu_item("mm-save", Some(Icon::Download), t!("保存", "Save"), false, t).on_click(cx.listener(move |this, _, _, cx| {
-                this.menu = None;
-                this.save_media(m.clone(), name.clone(), cx);
-                cx.notify();
-            })));
+            f = f.child(
+                menu_item(
+                    "mm-save",
+                    Some(Icon::Download),
+                    t!("保存", "Save"),
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.menu = None;
+                    this.save_media(m.clone(), name.clone(), cx);
+                    cx.notify();
+                })),
+            );
         }
         if !item.is_own {
             let u = item.sender.clone();
-            f = f.child(menu_sep(t)).child(menu_item("mm-ignore", Some(Icon::Ban), t!("このユーザーを無視", "Ignore this user"), true, t).on_click(cx.listener(move |this, _, _, cx| {
-                this.core.send(Command::IgnoreUser(u.clone()));
-                this.menu = None;
-                cx.notify();
-            })));
+            f = f.child(menu_sep(t)).child(
+                menu_item(
+                    "mm-ignore",
+                    Some(Icon::Ban),
+                    t!("このユーザーを無視", "Ignore this user"),
+                    true,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.core.send(Command::IgnoreUser(u.clone()));
+                    this.menu = None;
+                    cx.notify();
+                })),
+            );
         }
         if can_redact && sent {
             let (r, i, e) = (room_id.clone(), item.id.clone(), item.event_id.clone());
-            f = f.child(menu_sep(t)).child(menu_item("mm-delete", Some(Icon::Trash), t!("削除", "Delete"), true, t).on_click(cx.listener(move |this, _, window, cx| {
-                this.open_modal(Modal::ConfirmRedact { room_id: r.clone(), item_id: i.clone(), event_id: e.clone() }, window, cx)
-            })));
+            f = f.child(menu_sep(t)).child(
+                menu_item(
+                    "mm-delete",
+                    Some(Icon::Trash),
+                    t!("削除", "Delete"),
+                    true,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_modal(
+                        Modal::ConfirmRedact {
+                            room_id: r.clone(),
+                            item_id: i.clone(),
+                            event_id: e.clone(),
+                        },
+                        window,
+                        cx,
+                    )
+                })),
+            );
         }
         f.into_any_element()
     }
 
-    fn member_menu(&mut self, room_id: RoomId, user_id: UserId, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let me = self.account.as_ref().map(|a| a.user_id.clone()).unwrap_or_default();
+    fn member_menu(
+        &mut self,
+        room_id: RoomId,
+        user_id: UserId,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let me = self
+            .account
+            .as_ref()
+            .map(|a| a.user_id.clone())
+            .unwrap_or_default();
         let details = self.room_details.get(&room_id).cloned();
-        let member = details.as_ref().and_then(|d| d.members.iter().find(|m| m.user_id == user_id).cloned());
+        let member = details
+            .as_ref()
+            .and_then(|d| d.members.iter().find(|m| m.user_id == user_id).cloned());
         let their_level = member.as_ref().map(|m| m.power_level).unwrap_or(0);
         let own_level = details.as_ref().map(|d| d.own_power_level).unwrap_or(0);
         let can_kick = details.as_ref().is_some_and(|d| d.can_kick) && own_level > their_level;
         let can_ban = details.as_ref().is_some_and(|d| d.can_ban) && own_level > their_level;
-        let name = member.as_ref().map(|m| m.display_name.clone()).unwrap_or(user_id.clone());
+        let name = member
+            .as_ref()
+            .map(|m| m.display_name.clone())
+            .unwrap_or(user_id.clone());
         let is_me = user_id == me;
         let mut f = menu_frame(t).child(
             div()
@@ -768,63 +1184,157 @@ impl AppView {
                 .gap_2()
                 .px_3()
                 .py_2()
-                .child(avatar(&name, self.media_image(&member.as_ref().and_then(|m| m.avatar.clone()), Some((96, 96))), px(36.)))
-                .child(div().flex().flex_col().min_w_0().child(div().font_weight(FontWeight::SEMIBOLD).truncate().child(name.clone())).child(div().text_xs().text_color(t.text_faint).truncate().child(user_id.clone()))),
+                .child(avatar(
+                    &name,
+                    self.media_image(
+                        &member.as_ref().and_then(|m| m.avatar.clone()),
+                        Some((96, 96)),
+                    ),
+                    px(36.),
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .truncate()
+                                .child(name.clone()),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(t.text_faint)
+                                .truncate()
+                                .child(user_id.clone()),
+                        ),
+                ),
         );
         f = f.child(menu_sep(t));
         if !is_me {
             let u = user_id.clone();
-            f = f.child(menu_item("mem-dm", Some(Icon::Chat), t!("ダイレクトメッセージ", "Direct message"), false, t).on_click(cx.listener(move |this, _, _, cx| {
-                // 既存の DM があればそこへ
-                this.core.send(Command::CreateDm { user_id: u.clone() });
-                this.menu = None;
-                cx.notify();
-            })));
+            f = f.child(
+                menu_item(
+                    "mem-dm",
+                    Some(Icon::Chat),
+                    t!("ダイレクトメッセージ", "Direct message"),
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    // 既存の DM があればそこへ
+                    this.core.send(Command::CreateDm { user_id: u.clone() });
+                    this.menu = None;
+                    cx.notify();
+                })),
+            );
             let mention = format!("{name} ");
-            f = f.child(menu_item("mem-mention", Some(Icon::AtSign), t!("メンション", "Mention"), false, t).on_click(cx.listener(move |this, _, window, cx| {
-                let m = mention.clone();
-                this.inputs.composer.update(cx, |i, cx| {
-                    i.insert(&m, cx);
-                    i.focus(window, cx);
-                });
-                this.menu = None;
-                cx.notify();
-            })));
+            f = f.child(
+                menu_item(
+                    "mem-mention",
+                    Some(Icon::AtSign),
+                    t!("メンション", "Mention"),
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let m = mention.clone();
+                    this.inputs.composer.update(cx, |i, cx| {
+                        i.insert(&m, cx);
+                        i.focus(window, cx);
+                    });
+                    this.menu = None;
+                    cx.notify();
+                })),
+            );
         }
         let u = user_id.clone();
-        f = f.child(menu_item("mem-copy", Some(Icon::Copy), t!("ユーザー ID をコピー", "Copy user ID"), false, t).on_click(cx.listener(move |this, _, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(u.clone()));
-            this.menu = None;
-            cx.notify();
-        })));
+        f = f.child(
+            menu_item(
+                "mem-copy",
+                Some(Icon::Copy),
+                t!("ユーザー ID をコピー", "Copy user ID"),
+                false,
+                t,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(u.clone()));
+                this.menu = None;
+                cx.notify();
+            })),
+        );
         if !is_me {
             if can_kick || can_ban {
                 f = f.child(menu_sep(t));
             }
             if can_kick {
                 let (r, u) = (room_id.clone(), user_id.clone());
-                f = f.child(menu_item("mem-kick", Some(Icon::UserMinus), t!("キック", "Kick"), true, t).on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_modal(Modal::KickBan { room_id: r.clone(), user_id: u.clone(), ban: false }, window, cx)
-                })));
+                f = f.child(
+                    menu_item(
+                        "mem-kick",
+                        Some(Icon::UserMinus),
+                        t!("キック", "Kick"),
+                        true,
+                        t,
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_modal(
+                            Modal::KickBan {
+                                room_id: r.clone(),
+                                user_id: u.clone(),
+                                ban: false,
+                            },
+                            window,
+                            cx,
+                        )
+                    })),
+                );
             }
             if can_ban {
                 let (r, u) = (room_id.clone(), user_id.clone());
-                f = f.child(menu_item("mem-ban", Some(Icon::Ban), "BAN", true, t).on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_modal(Modal::KickBan { room_id: r.clone(), user_id: u.clone(), ban: true }, window, cx)
-                })));
+                f = f.child(
+                    menu_item("mem-ban", Some(Icon::Ban), "BAN", true, t).on_click(cx.listener(
+                        move |this, _, window, cx| {
+                            this.open_modal(
+                                Modal::KickBan {
+                                    room_id: r.clone(),
+                                    user_id: u.clone(),
+                                    ban: true,
+                                },
+                                window,
+                                cx,
+                            )
+                        },
+                    )),
+                );
             }
             let u = user_id.clone();
             let ignored = self.ignored.contains(&user_id);
-            f = f.child(menu_sep(t)).child(menu_item("mem-ignore", Some(Icon::EyeOff), if ignored { t!("無視をやめる", "Stop ignoring") } else { t!("無視する", "Ignore") }, !ignored, t).on_click(cx.listener(move |this, _, _, cx| {
-                if ignored {
-                    this.core.send(Command::UnignoreUser(u.clone()));
-                } else {
-                    this.core.send(Command::IgnoreUser(u.clone()));
-                }
-                this.core.send(Command::LoadIgnoredUsers);
-                this.menu = None;
-                cx.notify();
-            })));
+            f = f.child(menu_sep(t)).child(
+                menu_item(
+                    "mem-ignore",
+                    Some(Icon::EyeOff),
+                    if ignored {
+                        t!("無視をやめる", "Stop ignoring")
+                    } else {
+                        t!("無視する", "Ignore")
+                    },
+                    !ignored,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if ignored {
+                        this.core.send(Command::UnignoreUser(u.clone()));
+                    } else {
+                        this.core.send(Command::IgnoreUser(u.clone()));
+                    }
+                    this.core.send(Command::LoadIgnoredUsers);
+                    this.menu = None;
+                    cx.notify();
+                })),
+            );
         }
         f.into_any_element()
     }
@@ -832,51 +1342,128 @@ impl AppView {
     fn call_mic_menu(&mut self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let d = self.call_ui.devices.clone();
         let l = self.call_ui.local.clone();
-        let mut f = menu_frame(t).min_w(px(280.)).child(menu_label(t!("マイク", "Microphone"), t));
+        let mut f = menu_frame(t)
+            .min_w(px(280.))
+            .child(menu_label(t!("マイク", "Microphone"), t));
         if d.microphones.is_empty() {
-            f = f.child(div().px_3().py_2().text_sm().text_color(t.text_muted).child(t!("マイクが見つかりません", "No microphone found")));
+            f = f.child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .text_sm()
+                    .text_color(t.text_muted)
+                    .child(t!("マイクが見つかりません", "No microphone found")),
+            );
         }
         for m in d.microphones {
             let id = m.id.clone();
-            f = f.child(check_item(SharedString::from(format!("mic-{}", m.id)), m.name.clone(), d.selected_microphone.as_deref() == Some(m.id.as_str()), t).on_click(cx.listener(move |this, _, window, cx| {
-                let id = id.clone();
-                this.call_cmd(CallCommand::SelectMicrophone(id.clone()));
-                this.update_settings(window, cx, |s| s.media.microphone = Some(id));
-                this.menu = None;
-            })));
+            f = f.child(
+                check_item(
+                    SharedString::from(format!("mic-{}", m.id)),
+                    m.name.clone(),
+                    d.selected_microphone.as_deref() == Some(m.id.as_str()),
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let id = id.clone();
+                    this.call_cmd(CallCommand::SelectMicrophone(id.clone()));
+                    this.update_settings(window, cx, |s| s.media.microphone = Some(id));
+                    this.menu = None;
+                })),
+            );
         }
-        f = f.child(menu_sep(t)).child(menu_label(t!("スピーカー", "Speaker"), t));
+        f = f
+            .child(menu_sep(t))
+            .child(menu_label(t!("スピーカー", "Speaker"), t));
         if d.speakers.is_empty() {
-            f = f.child(div().px_3().py_2().text_sm().text_color(t.text_muted).child(t!("スピーカーが見つかりません", "No speaker found")));
+            f = f.child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .text_sm()
+                    .text_color(t.text_muted)
+                    .child(t!("スピーカーが見つかりません", "No speaker found")),
+            );
         }
         for s in d.speakers {
             let id = s.id.clone();
-            f = f.child(check_item(SharedString::from(format!("spk-{}", s.id)), s.name.clone(), d.selected_speaker.as_deref() == Some(s.id.as_str()), t).on_click(cx.listener(move |this, _, window, cx| {
-                let id = id.clone();
-                this.call_cmd(CallCommand::SelectSpeaker(id.clone()));
-                this.update_settings(window, cx, |s| s.media.speaker = Some(id));
-                this.menu = None;
-            })));
+            f = f.child(
+                check_item(
+                    SharedString::from(format!("spk-{}", s.id)),
+                    s.name.clone(),
+                    d.selected_speaker.as_deref() == Some(s.id.as_str()),
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let id = id.clone();
+                    this.call_cmd(CallCommand::SelectSpeaker(id.clone()));
+                    this.update_settings(window, cx, |s| s.media.speaker = Some(id));
+                    this.menu = None;
+                })),
+            );
         }
         f.child(menu_sep(t))
-            .child(check_item("mic-ns", t!("ノイズ抑制", "Noise suppression"), l.noise_suppression, t).on_click(cx.listener(|this, _, window, cx| {
-                this.update_settings(window, cx, |s| s.media.noise_suppression = !s.media.noise_suppression);
-            })))
-            .child(check_item("mic-ec", t!("エコーキャンセル", "Echo cancellation"), l.echo_cancellation, t).on_click(cx.listener(|this, _, window, cx| {
-                this.update_settings(window, cx, |s| s.media.echo_cancellation = !s.media.echo_cancellation);
-            })))
-            .child(check_item("mic-deafen", t!("スピーカーをミュート", "Mute speakers"), l.deafened, t).on_click(cx.listener(|this, _, _, cx| {
-                this.call_cmd(CallCommand::ToggleDeafen);
-                cx.notify();
-            })))
+            .child(
+                check_item(
+                    "mic-ns",
+                    t!("ノイズ抑制", "Noise suppression"),
+                    l.noise_suppression,
+                    t,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.update_settings(window, cx, |s| {
+                        s.media.noise_suppression = !s.media.noise_suppression
+                    });
+                })),
+            )
+            .child(
+                check_item(
+                    "mic-ec",
+                    t!("エコーキャンセル", "Echo cancellation"),
+                    l.echo_cancellation,
+                    t,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.update_settings(window, cx, |s| {
+                        s.media.echo_cancellation = !s.media.echo_cancellation
+                    });
+                })),
+            )
+            .child(
+                check_item(
+                    "mic-deafen",
+                    t!("スピーカーをミュート", "Mute speakers"),
+                    l.deafened,
+                    t,
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.call_cmd(CallCommand::ToggleDeafen);
+                    cx.notify();
+                })),
+            )
             .into_any_element()
     }
 
     // ======================= トースト =======================
 
     pub fn render_toasts(&self, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mut col = div().absolute().bottom(px(24.)).left_0().right_0().flex().flex_col().items_center().gap_2();
-        for Toast { id, text, error, .. } in self.toasts.clone() {
+        // 通話画面では操作バーに重ならないよう上へずらす
+        let in_call = self.call_ui.active()
+            && !self.call_ui.minimized
+            && matches!(self.screen, crate::app::Screen::Main);
+        let mut col = div()
+            .absolute()
+            .bottom(px(if in_call { 96. } else { 24. }))
+            .left_0()
+            .right_0()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_2();
+        for Toast {
+            id, text, error, ..
+        } in self.toasts.clone()
+        {
             col = col.child(
                 div()
                     .id(SharedString::from(format!("toast-{id}")))
@@ -898,7 +1485,15 @@ impl AppView {
                         this.toasts.retain(|t| t.id != id);
                         cx.notify();
                     }))
-                    .child(icon(if error { Icon::Alert } else { Icon::Info }, px(16.), if error { gpui::white().into() } else { t.text_muted }))
+                    .child(icon(
+                        if error { Icon::Alert } else { Icon::Info },
+                        px(16.),
+                        if error {
+                            gpui::white().into()
+                        } else {
+                            t.text_muted
+                        },
+                    ))
                     .child(text),
             );
         }
@@ -906,7 +1501,13 @@ impl AppView {
     }
 }
 
-fn big_choice(id: &'static str, i: Icon, title: &str, desc: &str, t: &Theme) -> gpui::Stateful<gpui::Div> {
+fn big_choice(
+    id: &'static str,
+    i: Icon,
+    title: &str,
+    desc: &str,
+    t: &Theme,
+) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .flex()
@@ -919,10 +1520,30 @@ fn big_choice(id: &'static str, i: Icon, title: &str, desc: &str, t: &Theme) -> 
         .cursor_pointer()
         .hover(|s| s.bg(t.hover))
         .child(icon(i, px(24.), t.accent))
-        .child(div().flex().flex_col().child(div().font_weight(FontWeight::SEMIBOLD).child(title.to_string())).child(div().text_xs().text_color(t.text_muted).child(desc.to_string())))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title.to_string()),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(t.text_muted)
+                        .child(desc.to_string()),
+                ),
+        )
 }
 
-fn round_action(id: &'static str, i: Icon, label: &'static str, color: gpui::Hsla) -> gpui::Stateful<gpui::Div> {
+fn round_action(
+    id: &'static str,
+    i: Icon,
+    label: &'static str,
+    color: gpui::Hsla,
+) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .flex()
@@ -930,6 +1551,16 @@ fn round_action(id: &'static str, i: Icon, label: &'static str, color: gpui::Hsl
         .items_center()
         .gap_1()
         .cursor_pointer()
-        .child(div().size(px(56.)).rounded_full().bg(color).flex().items_center().justify_center().hover(|s| s.opacity(0.85)).child(icon(i, px(26.), gpui::white().into())))
+        .child(
+            div()
+                .size(px(56.))
+                .rounded_full()
+                .bg(color)
+                .flex()
+                .items_center()
+                .justify_center()
+                .hover(|s| s.opacity(0.85))
+                .child(icon(i, px(26.), gpui::white().into())),
+        )
         .child(div().text_xs().child(label))
 }

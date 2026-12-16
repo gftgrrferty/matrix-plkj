@@ -26,15 +26,24 @@ pub fn key(media: &MediaRef, thumb: Option<(u32, u32)>) -> String {
 pub fn decode(bytes: &[u8], max_dim: u32, animate: bool) -> Option<MediaState> {
     let format = image::guess_format(bytes).ok()?;
     if animate && format == image::ImageFormat::Gif {
-        return Some(MediaState::Animated(Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Gif, bytes.to_vec()))));
+        return Some(MediaState::Animated(Arc::new(gpui::Image::from_bytes(
+            gpui::ImageFormat::Gif,
+            bytes.to_vec(),
+        ))));
     }
     let img = image::load_from_memory_with_format(bytes, format).ok()?;
-    let img = if img.width() > max_dim || img.height() > max_dim { img.thumbnail(max_dim, max_dim) } else { img };
+    let img = if img.width() > max_dim || img.height() > max_dim {
+        img.thumbnail(max_dim, max_dim)
+    } else {
+        img
+    };
     let mut rgba = img.into_rgba8();
     for px in rgba.pixels_mut() {
         px.0.swap(0, 2);
     }
-    Some(MediaState::Ready(Arc::new(RenderImage::new(vec![Frame::new(rgba)]))))
+    Some(MediaState::Ready(Arc::new(RenderImage::new(vec![
+        Frame::new(rgba),
+    ]))))
 }
 
 /// 通話映像（BGRA）を RenderImage にする
@@ -51,8 +60,11 @@ mod tests {
     fn decodes_png_and_swaps_channels() {
         let mut png = Vec::new();
         let img = image::RgbaImage::from_pixel(4, 2, Rgba([10, 20, 30, 255]));
-        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
-        let Some(MediaState::Ready(r)) = decode(&png, 100, false) else { panic!() };
+        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let Some(MediaState::Ready(r)) = decode(&png, 100, false) else {
+            panic!()
+        };
         assert_eq!(&r.as_bytes(0).unwrap()[..4], &[30, 20, 10, 255]);
         assert!(decode(b"not an image", 100, false).is_none());
         assert!(bgra_image(2, 2, &[0; 16]).is_some());
