@@ -152,7 +152,6 @@ fn message_body(msgtype: &MessageType) -> (MessageBody, String) {
     }
 }
 
-/// 埋め込みイベント（返信元など）の要約テキスト
 /// 一覧・返信元に出す短い文。書式付きメッセージは HTML から作る
 /// （`body` には Markdown の原文が入っていることが多く、記号がそのまま見えてしまうため）
 fn preview_text(msgtype: &MessageType) -> String {
@@ -170,6 +169,7 @@ fn preview_text(msgtype: &MessageType) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// 埋め込みイベント（返信元など）の要約テキスト
 pub fn content_summary(content: &TimelineItemContent) -> Option<String> {
     match content {
         TimelineItemContent::MsgLike(m) => Some(match &m.kind {
