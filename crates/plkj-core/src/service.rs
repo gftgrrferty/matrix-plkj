@@ -157,6 +157,11 @@ pub enum Command {
         user_id: UserId,
         reason: Option<String>,
     },
+    /// BAN を解除する
+    Unban {
+        room_id: RoomId,
+        user_id: UserId,
+    },
     Ban {
         room_id: RoomId,
         user_id: UserId,
@@ -223,7 +228,10 @@ pub enum CoreEvent {
     },
     LoggedOut,
     /// トークンが無効になりログイン画面へ戻った
-    SessionExpired { user_id: Option<String>, homeserver: Option<String> },
+    SessionExpired {
+        user_id: Option<String>,
+        homeserver: Option<String>,
+    },
     Sync(SyncStatus),
     Rooms(Arc<Vec<RoomSummary>>),
     Spaces(Arc<Vec<SpaceSummary>>),
@@ -233,6 +241,8 @@ pub enum CoreEvent {
         users: Vec<String>,
     },
     RoomDetails(Box<RoomDetails>),
+    /// 部屋のメンバーが変わった（読み込み済みの詳細を更新する合図）
+    MembersChanged(RoomId),
     Media {
         media: MediaRef,
         thumbnail: Option<(u32, u32)>,
@@ -850,6 +860,15 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
             room.kick_user(&uid, reason.as_deref()).await?;
             load_room_details(inner, &room_id).await
         }
+        Command::Unban { room_id, user_id } => {
+            let room = room_by_id(inner, &room_id)
+                .await
+                .ok_or_else(|| anyhow::anyhow!(t!("ルームが見つかりません", "Room not found")))?;
+            let uid = parse_user(&user_id)
+                .ok_or_else(|| anyhow::anyhow!(t!("ユーザーIDが不正です", "Invalid user ID")))?;
+            room.unban_user(&uid, None).await?;
+            load_room_details(inner, &room_id).await
+        }
         Command::Ban {
             room_id,
             user_id,
@@ -1114,15 +1133,30 @@ async fn expire_session(inner: &Arc<Inner>) {
     let (mut user_id, mut homeserver) = (None, None);
     if let Some(s) = sess {
         user_id = s.client.user_id().map(|u| u.to_string());
-        homeserver = Some(s.client.homeserver().to_string().trim_end_matches('/').to_string());
+        homeserver = Some(
+            s.client
+                .homeserver()
+                .to_string()
+                .trim_end_matches('/')
+                .to_string(),
+        );
         s.sync.stop().await;
         for t in s.tasks {
             t.abort();
         }
-        let _ = session::logout(&s.client, &inner.dirs, inner.secrets.as_ref(), &s.account_key).await;
+        let _ = session::logout(
+            &s.client,
+            &inner.dirs,
+            inner.secrets.as_ref(),
+            &s.account_key,
+        )
+        .await;
     }
     AccountIndex::default().save(&inner.dirs);
-    inner.emit(CoreEvent::SessionExpired { user_id, homeserver });
+    inner.emit(CoreEvent::SessionExpired {
+        user_id,
+        homeserver,
+    });
 }
 
 async fn start_session(
@@ -1223,6 +1257,17 @@ async fn start_session(
                 ));
             }
         }));
+    }
+
+    // メンバーの出入り（キック・招待取り消しなどを情報パネルへ反映する）
+    {
+        let inner2 = inner.clone();
+        client.add_event_handler(
+            move |_: matrix_sdk::ruma::events::room::member::SyncRoomMemberEvent, room: Room| {
+                let inner2 = inner2.clone();
+                async move { inner2.emit(CoreEvent::MembersChanged(room.room_id().to_string())) }
+            },
+        );
     }
 
     // 通知用のメッセージハンドラ
@@ -1684,7 +1729,7 @@ async fn load_room_details(inner: &Arc<Inner>, room_id: &str) -> anyhow::Result<
         .ok_or_else(|| anyhow::anyhow!(t!("ルームが見つかりません", "Room not found")))?;
     let _ = room.sync_members().await;
     let members = room
-        .members(RoomMemberships::JOIN | RoomMemberships::INVITE)
+        .members(RoomMemberships::JOIN | RoomMemberships::INVITE | RoomMemberships::BAN)
         .await?;
     let mut list: Vec<MemberInfo> = members
         .iter()
@@ -1697,6 +1742,7 @@ async fn load_room_details(inner: &Arc<Inner>, room_id: &str) -> anyhow::Result<
                 matrix_sdk::ruma::events::room::member::MembershipState::Invite => {
                     Membership::Invited
                 }
+                matrix_sdk::ruma::events::room::member::MembershipState::Ban => Membership::Banned,
                 _ => Membership::Joined,
             },
         })

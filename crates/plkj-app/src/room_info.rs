@@ -60,14 +60,23 @@ impl AppView {
             let mut list: Vec<&MemberInfo> = d
                 .members
                 .iter()
-                .filter(|m| matches!(m.membership, Membership::Joined | Membership::Invited))
+                .filter(|m| {
+                    matches!(
+                        m.membership,
+                        Membership::Joined | Membership::Invited | Membership::Banned
+                    )
+                })
                 .collect();
+            // BAN 中のメンバーは最後にまとめる
             list.sort_by(|a, b| {
-                b.power_level.cmp(&a.power_level).then(
-                    a.display_name
-                        .to_lowercase()
-                        .cmp(&b.display_name.to_lowercase()),
-                )
+                (a.membership == Membership::Banned)
+                    .cmp(&(b.membership == Membership::Banned))
+                    .then(b.power_level.cmp(&a.power_level))
+                    .then(
+                        a.display_name
+                            .to_lowercase()
+                            .cmp(&b.display_name.to_lowercase()),
+                    )
             });
             for m in list {
                 let uid = m.user_id.clone();
@@ -119,6 +128,14 @@ impl AppView {
                                     .text_xs()
                                     .text_color(t.text_muted)
                                     .child(t!("招待中", "Invited")),
+                            )
+                        })
+                        .when(m.membership == Membership::Banned, |d| {
+                            d.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(t.danger)
+                                    .child(t!("BAN 中", "Banned")),
                             )
                         })
                         .when_some(power_label(m.power_level), |d, l| {

@@ -167,6 +167,8 @@ pub struct MessageItem {
     pub encrypted: bool,
     /// 未認証デバイスからなど、注意表示が必要なとき
     pub shield_warning: Option<String>,
+    /// 赤い警告（未認証デバイスなど）。false なら灰色（真正性を確認できないだけ）
+    pub shield_severe: bool,
     pub links: Vec<String>,
 }
 

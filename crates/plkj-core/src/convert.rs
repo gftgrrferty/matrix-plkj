@@ -165,7 +165,7 @@ pub fn content_summary(content: &TimelineItemContent) -> Option<String> {
             ),
             MsgLikeKind::Redacted => t!("メッセージは削除されました", "Message deleted").into(),
             MsgLikeKind::UnableToDecrypt(_) => {
-                t!("🔒 復号できないメッセージ", "🔒 Unable to decrypt message").into()
+                t!("復号できないメッセージ", "Unable to decrypt message").into()
             }
             MsgLikeKind::Other(_) => return None,
             MsgLikeKind::LiveLocation(_) => return None,
@@ -306,9 +306,14 @@ fn convert_event(
                 TimelineDetails::Ready(p) => p.avatar_url.as_deref().map(media_ref_from_mxc),
                 _ => None,
             };
+            let shield = ev.get_shield(false);
+            let shield_severe = matches!(
+                shield,
+                matrix_sdk_ui::timeline::TimelineEventShieldState::Red { .. }
+            );
             let shield_warning = {
                 use matrix_sdk_ui::timeline::TimelineEventShieldState as S;
-                match ev.get_shield(false) {
+                match shield {
                     S::Red { .. } => Some(
                         t!(
                             "未認証のデバイスから送信されました",
@@ -350,6 +355,7 @@ fn convert_event(
                 highlighted: ev.is_highlighted(),
                 encrypted: ev.encryption_info().is_some(),
                 shield_warning,
+                shield_severe,
                 links,
             })))
         }
@@ -357,9 +363,10 @@ fn convert_event(
             if !ctx.show_join_leave {
                 return None;
             }
+            // 表示名が分からないとき（BAN 解除など）はユーザー ID のローカル部を使う
             let who = change
                 .display_name()
-                .unwrap_or_else(|| change.user_id().to_string());
+                .unwrap_or_else(|| change.user_id().localpart().to_string());
             let text = membership_text(&who, change.change().as_ref())?;
             Some(TimelineEntry::State {
                 id,

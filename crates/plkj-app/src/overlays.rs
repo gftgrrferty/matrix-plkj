@@ -146,7 +146,7 @@ impl AppView {
                     &t,
                 ))
                 .child(field(Some(t!("理由", "Reason")), self.inputs.modal_a.clone(), &t))
-                .child(self.ok_cancel(if ban { "BAN" } else { t!("キック", "Kick") }, ButtonKind::Danger, &t, cx))
+                .child(self.ok_cancel(if ban { t!("BAN", "Ban") } else { t!("キック", "Kick") }, ButtonKind::Danger, &t, cx))
                 .into_any_element(),
             Modal::DeleteDevice(device_id) => modal_frame(t!("デバイスをサインアウト", "Sign out device"), px(440.), &t)
                 .child(text_block(tf!("デバイス {device_id} をサインアウトさせます。確認のためパスワードを入力してください。", "Sign out device {device_id}. Enter your password to confirm."), &t))
@@ -1177,6 +1177,9 @@ impl AppView {
             .map(|m| m.display_name.clone())
             .unwrap_or(user_id.clone());
         let is_me = user_id == me;
+        let banned = member
+            .as_ref()
+            .is_some_and(|m| m.membership == Membership::Banned);
         let mut f = menu_frame(t).child(
             div()
                 .flex()
@@ -1265,7 +1268,28 @@ impl AppView {
                 cx.notify();
             })),
         );
-        if !is_me {
+        if !is_me && banned {
+            if can_ban {
+                let (r, u) = (room_id.clone(), user_id.clone());
+                f = f.child(menu_sep(t)).child(
+                    menu_item(
+                        "mem-unban",
+                        Some(Icon::Ban),
+                        t!("BAN を解除", "Unban"),
+                        false,
+                        t,
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.core.send(Command::Unban {
+                            room_id: r.clone(),
+                            user_id: u.clone(),
+                        });
+                        this.menu = None;
+                        cx.notify();
+                    })),
+                );
+            }
+        } else if !is_me {
             if can_kick || can_ban {
                 f = f.child(menu_sep(t));
             }
@@ -1295,8 +1319,8 @@ impl AppView {
             if can_ban {
                 let (r, u) = (room_id.clone(), user_id.clone());
                 f = f.child(
-                    menu_item("mem-ban", Some(Icon::Ban), "BAN", true, t).on_click(cx.listener(
-                        move |this, _, window, cx| {
+                    menu_item("mem-ban", Some(Icon::Ban), t!("BAN", "Ban"), true, t).on_click(
+                        cx.listener(move |this, _, window, cx| {
                             this.open_modal(
                                 Modal::KickBan {
                                     room_id: r.clone(),
@@ -1306,8 +1330,8 @@ impl AppView {
                                 window,
                                 cx,
                             )
-                        },
-                    )),
+                        }),
+                    ),
                 );
             }
             let u = user_id.clone();

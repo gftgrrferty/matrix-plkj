@@ -922,7 +922,10 @@ impl AppView {
                 self.reset_session_state(cx);
                 self.screen = Screen::Login;
             }
-            CoreEvent::SessionExpired { user_id, homeserver } => {
+            CoreEvent::SessionExpired {
+                user_id,
+                homeserver,
+            } => {
                 if let Some(call) = self.call.take() {
                     let _ = call.commands.try_send(CallCommand::Leave);
                 }
@@ -937,12 +940,16 @@ impl AppView {
                 );
                 // 同じアカウントで入り直しやすいようにユーザー ID を入れておく
                 if let Some(u) = user_id {
-                    self.inputs.login_user.update(cx, |i, cx| i.set_text(&u, cx));
+                    self.inputs
+                        .login_user
+                        .update(cx, |i, cx| i.set_text(&u, cx));
                 }
                 if let Some(h) = homeserver {
                     self.inputs.login_hs.update(cx, |i, cx| i.set_text(&h, cx));
                 }
-                self.inputs.login_pass.update(cx, |i, cx| i.focus(window, cx));
+                self.inputs
+                    .login_pass
+                    .update(cx, |i, cx| i.focus(window, cx));
             }
             CoreEvent::Sync(s) => self.sync = s,
             CoreEvent::Rooms(rooms) => {
@@ -972,6 +979,11 @@ impl AppView {
             CoreEvent::Timeline(snap) => self.on_timeline(snap, cx),
             CoreEvent::Typing { room_id, users } => {
                 self.typing.insert(room_id, users);
+            }
+            CoreEvent::MembersChanged(room_id) => {
+                if self.room_details.contains_key(&room_id) {
+                    self.core.send(Command::LoadRoomDetails(room_id));
+                }
             }
             CoreEvent::RoomDetails(d) => {
                 for m in &d.members {

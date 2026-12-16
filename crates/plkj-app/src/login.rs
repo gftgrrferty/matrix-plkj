@@ -99,7 +99,11 @@ impl AppView {
                                 .bg(t.warning.opacity(0.12))
                                 .text_sm()
                                 .text_color(t.warning)
-                                .child(div().flex_none().pt(px(2.)).child(icon(Icon::Alert, px(16.), t.warning)))
+                                .child(div().flex_none().pt(px(2.)).child(icon(
+                                    Icon::Alert,
+                                    px(16.),
+                                    t.warning,
+                                )))
                                 .child(div().flex_1().min_w_0().child(r)),
                         )
                     })

@@ -1286,7 +1286,15 @@ fn render_message(
         div()
             .id(SharedString::from(format!("shield-{}", m.id)))
             .tooltip(tooltip(w))
-            .child(icon(Icon::ShieldAlert, px(14.), t.warning))
+            .child(icon(
+                Icon::ShieldAlert,
+                px(14.),
+                if m.shield_severe {
+                    t.danger
+                } else {
+                    t.text_faint
+                },
+            ))
             .into_any_element()
     });
     let sender_color = crate::theme::avatar_color(&m.sender);
