@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "plkj-call"
 description = "MatrixRTC (MSC4143) + LiveKit (MSC4195) call engine for plkj"
 version.workspace = true

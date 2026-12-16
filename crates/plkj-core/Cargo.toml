@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "plkj-core"
 description = "Matrix client core for plkj (no UI)"
 version.workspace = true

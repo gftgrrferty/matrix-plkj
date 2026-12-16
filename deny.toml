@@ -1,0 +1,53 @@
+# 依存クレートのライセンス・脆弱性・取得元の確認（cargo-deny）
+#   cargo install cargo-deny --locked
+#   cargo deny check
+[graph]
+all-features = false
+
+[advisories]
+# RustSec の脆弱性 DB と照合する（yanked も検出）
+yanked = "deny"
+ignore = [
+    # chrono は「メンテナンス終了」の通知（脆弱性ではない）。matrix-sdk（oauth2）と livekit が
+    # 依存しており、こちらでは外せない。上流が jiff / time に移行したら外す。
+    { id = "RUSTSEC-2026-0543", reason = "transitive via matrix-sdk and livekit; unmaintained notice, not a vulnerability" },
+]
+
+[licenses]
+confidence-threshold = 0.9
+# 配布物（Apache-2.0）と両立する寛容なライセンスだけを許可する。
+# MPL-2.0 はファイル単位のコピーレフトで、改変せず使う限り配布に支障がない。
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-1-Clause",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "0BSD",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unlicense",
+    "CC0-1.0",
+    "BSL-1.0",
+    "MPL-2.0",
+    "IJG",
+    "BlueOak-1.0.0",
+    "CDLA-Permissive-2.0",
+]
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+# ワークスペース内のパス依存（plkj-core など）はバージョン指定なしで許可する
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

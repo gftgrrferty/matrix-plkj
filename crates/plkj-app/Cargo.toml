@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "plkj-app"
 description = "plkj desktop Matrix client (GPUI)"
 version.workspace = true

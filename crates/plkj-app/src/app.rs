@@ -27,13 +27,21 @@ use crate::{
     theme::Theme,
 };
 
-actions!(plkj, [FocusSearch, CloseOverlay, Quit]);
+actions!(plkj, [FocusSearch, CloseOverlay, Quit, OpenSettings]);
 
 pub fn bind_keys(cx: &mut App) {
     #[cfg(target_os = "macos")]
-    cx.bind_keys([KeyBinding::new("cmd-k", FocusSearch, None), KeyBinding::new("cmd-q", Quit, None)]);
+    cx.bind_keys([
+        KeyBinding::new("cmd-k", FocusSearch, None),
+        KeyBinding::new("cmd-q", Quit, None),
+        KeyBinding::new("cmd-,", OpenSettings, None),
+    ]);
     #[cfg(not(target_os = "macos"))]
-    cx.bind_keys([KeyBinding::new("ctrl-k", FocusSearch, None), KeyBinding::new("ctrl-q", Quit, None)]);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-k", FocusSearch, None),
+        KeyBinding::new("ctrl-q", Quit, None),
+        KeyBinding::new("ctrl-,", OpenSettings, None),
+    ]);
     cx.bind_keys([KeyBinding::new("escape", CloseOverlay, Some("Root"))]);
 }
 
@@ -779,6 +787,12 @@ impl AppView {
                     self.request_media(a.clone(), Some((96, 96)));
                 }
                 if let Some(acc) = &mut self.account {
+                    // 入力欄が編集されていなければ、最新の表示名に合わせる
+                    let shown = self.inputs.display_name.read(cx).text().to_string();
+                    if shown.is_empty() || Some(shown.as_str()) == acc.display_name.as_deref() {
+                        let name = display_name.clone().unwrap_or_default();
+                        self.inputs.display_name.update(cx, |i, cx| i.set_text(name, cx));
+                    }
                     acc.display_name = display_name;
                     acc.avatar = avatar;
                 }
@@ -1418,8 +1432,13 @@ impl AppView {
         cx.notify();
     }
 
-    pub fn on_settings_tab(&mut self, tab: SettingsTab, _cx: &mut Context<Self>) {
+    pub fn on_settings_tab(&mut self, tab: SettingsTab, cx: &mut Context<Self>) {
         match tab {
+            SettingsTab::Account => {
+                // 保存せずに閉じた編集は破棄して、現在の表示名を出す
+                let name = self.account.as_ref().and_then(|a| a.display_name.clone()).unwrap_or_default();
+                self.inputs.display_name.update(cx, |i, cx| i.set_text(name, cx));
+            }
             SettingsTab::Sessions => self.core.send(Command::LoadDevices),
             SettingsTab::Security => self.core.send(Command::LoadIgnoredUsers),
             SettingsTab::Encryption => self.core.send(Command::RefreshEncryptionStatus),
@@ -1583,6 +1602,12 @@ impl Render for AppView {
             }))
             .on_action(cx.listener(|this, _: &CloseOverlay, window, cx| this.close_overlay(window, cx)))
             .on_action(cx.listener(|_, _: &Quit, _, cx| cx.quit()))
+            .on_action(cx.listener(|this, _: &OpenSettings, _, cx| {
+                if this.screen == Screen::Main && !this.settings_open {
+                    let tab = this.settings_tab;
+                    this.open_settings(tab, cx);
+                }
+            }))
             .capture_key_down(cx.listener(Self::on_key_down))
             .size_full()
             .relative()

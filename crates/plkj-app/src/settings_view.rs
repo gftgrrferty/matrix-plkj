@@ -211,7 +211,7 @@ impl AppView {
                 t,
             ))
             .child(
-                div().pt_4().child(button("logout", "ログアウト", ButtonKind::Danger, t).on_click(cx.listener(|this, _, _, cx| {
+                div().pt_4().flex().child(button("logout", "ログアウト", ButtonKind::Danger, t).on_click(cx.listener(|this, _, _, cx| {
                     // まず危険性を確認してから確認ダイアログを出す
                     this.core.send(Command::CheckLogout);
                     cx.notify();
@@ -484,6 +484,7 @@ impl AppView {
         let m = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
         let shortcuts: Vec<(String, &str)> = vec![
             (format!("{m} + K"), "部屋を検索"),
+            (format!("{m} + ,"), "設定を開く"),
             ("Enter".into(), if self.settings.preferences.ctrl_enter_to_send { "改行" } else { "送信" }),
             ("Shift + Enter".into(), "改行"),
             (format!("{m} + Enter"), if self.settings.preferences.ctrl_enter_to_send { "送信" } else { "改行" }),
