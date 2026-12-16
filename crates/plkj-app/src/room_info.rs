@@ -284,14 +284,8 @@ impl AppView {
                                 )
                             })
                             .child(
-                                info_action(
-                                    "info-link",
-                                    Icon::Link,
-                                    t!("リンクをコピー", "Copy link"),
-                                    t,
-                                )
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
+                                info_action("info-link", Icon::Link, t!("リンク", "Copy link"), t)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(format!(
                                             "https://matrix.to/#/{link}"
                                         )));
@@ -300,8 +294,7 @@ impl AppView {
                                             false,
                                             cx,
                                         );
-                                    },
-                                )),
+                                    })),
                             )
                             .child({
                                 let rid = rid.clone();
@@ -337,7 +330,7 @@ impl AppView {
                             .child({
                                 let rid = rid.clone();
                                 let view = cx.entity();
-                                widgets::segmented(
+                                widgets::segmented_fill(
                                     "room-notify",
                                     &[
                                         (RoomNotifyMode::Default, t!("既定", "Default")),
@@ -437,7 +430,9 @@ fn info_action(
 ) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
-        .w(px(64.))
+        .flex_1()
+        .min_w_0()
+        .max_w(px(72.))
         .flex()
         .flex_col()
         .items_center()
@@ -447,5 +442,12 @@ fn info_action(
         .cursor_pointer()
         .hover(|s| s.bg(t.hover))
         .child(icon(i, px(20.), t.text))
-        .child(div().text_xs().text_color(t.text_muted).child(label))
+        .child(
+            div()
+                .max_w_full()
+                .text_xs()
+                .text_color(t.text_muted)
+                .truncate()
+                .child(label),
+        )
 }

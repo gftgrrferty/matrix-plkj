@@ -493,4 +493,10 @@ mod tests {
             "<a> AB &unknown; &"
         );
     }
+
+    #[test]
+    fn plain_string_uses_link_text() {
+        let r = RichText::from_html("see <a href=\"https://duck.ai\">Duck.ai</a> <b>now</b>");
+        assert_eq!(r.to_plain_string(), "see Duck.ai now");
+    }
 }

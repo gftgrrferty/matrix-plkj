@@ -140,7 +140,7 @@ impl AppView {
     ) -> impl IntoElement + use<> {
         let t = cx.global::<Theme>().clone();
         let mut nav = div()
-            .w(px(240.))
+            .w(px(264.))
             .flex_none()
             .flex()
             .flex_col()
@@ -184,7 +184,8 @@ impl AppView {
                         px(18.),
                         if selected { t.text } else { t.text_muted },
                     ))
-                    .child(label),
+                    // フォントによって幅が違うので、収まらなければ省略する
+                    .child(div().flex_1().min_w_0().truncate().child(label)),
             );
         }
         let title = tabs()

@@ -153,10 +153,27 @@ fn message_body(msgtype: &MessageType) -> (MessageBody, String) {
 }
 
 /// 埋め込みイベント（返信元など）の要約テキスト
+/// 一覧・返信元に出す短い文。書式付きメッセージは HTML から作る
+/// （`body` には Markdown の原文が入っていることが多く、記号がそのまま見えてしまうため）
+fn preview_text(msgtype: &MessageType) -> String {
+    let html = match msgtype {
+        MessageType::Text(t) => t.formatted.as_ref(),
+        MessageType::Emote(t) => t.formatted.as_ref(),
+        MessageType::Notice(t) => t.formatted.as_ref(),
+        _ => None,
+    }
+    .filter(|f| f.format == matrix_sdk::ruma::events::room::message::MessageFormat::Html);
+    let text = match html {
+        Some(f) => RichText::from_html(&f.body).to_plain_string(),
+        None => message_body(msgtype).1,
+    };
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 pub fn content_summary(content: &TimelineItemContent) -> Option<String> {
     match content {
         TimelineItemContent::MsgLike(m) => Some(match &m.kind {
-            MsgLikeKind::Message(msg) => message_body(msg.msgtype()).1,
+            MsgLikeKind::Message(msg) => preview_text(msg.msgtype()),
             MsgLikeKind::Sticker(s) => tf!("[スタンプ] {}", "[Sticker] {}", s.content().body),
             MsgLikeKind::Poll(p) => tf!(
                 "[投票] {}",

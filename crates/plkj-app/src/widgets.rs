@@ -214,9 +214,32 @@ pub fn segmented<T: Clone + PartialEq + 'static>(
     t: &Theme,
     on_select: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
 ) -> Div {
+    segmented_inner(id, options, current, t, on_select, false)
+}
+
+/// 親の幅いっぱいに均等割りする切替（狭いパネル用。収まらない文字は省略する）
+pub fn segmented_fill<T: Clone + PartialEq + 'static>(
+    id: &str,
+    options: &[(T, &str)],
+    current: &T,
+    t: &Theme,
+    on_select: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
+) -> Div {
+    segmented_inner(id, options, current, t, on_select, true)
+}
+
+fn segmented_inner<T: Clone + PartialEq + 'static>(
+    id: &str,
+    options: &[(T, &str)],
+    current: &T,
+    t: &Theme,
+    on_select: impl Fn(T, &mut Window, &mut App) + Clone + 'static,
+    fill: bool,
+) -> Div {
     let mut row = div()
         .flex()
-        .flex_none()
+        .when(fill, |d| d.w_full())
+        .when(!fill, |d| d.flex_none())
         .rounded_lg()
         .border_1()
         .border_color(t.border)
@@ -229,7 +252,10 @@ pub fn segmented<T: Clone + PartialEq + 'static>(
         row = row.child(
             div()
                 .id(SharedString::from(format!("{id}-{i}")))
-                .px_3()
+                .when(fill, |d| {
+                    d.flex_1().min_w_0().px_1().flex().justify_center()
+                })
+                .when(!fill, |d| d.px_3())
                 .py_1()
                 .rounded_md()
                 .text_sm()
@@ -237,7 +263,7 @@ pub fn segmented<T: Clone + PartialEq + 'static>(
                 .when(selected, |d| d.bg(t.accent).text_color(t.on_accent))
                 .when(!selected, |d| d.text_color(t.text).hover(|s| s.bg(t.hover)))
                 .on_click(move |_, w, cx| f(v.clone(), w, cx))
-                .child(label.to_string()),
+                .child(div().truncate().child(label.to_string())),
         );
     }
     row
