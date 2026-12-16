@@ -1,0 +1,13 @@
+[package]
+name = "plkj-hotkeys"
+description = "Global hotkeys (OS hotkey registration API only) for plkj"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+global-hotkey = { workspace = true }
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+async-channel.workspace = true

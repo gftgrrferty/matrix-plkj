@@ -1,0 +1,27 @@
+[package]
+name = "plkj-app"
+description = "plkj desktop Matrix client (GPUI)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "plkj"
+path = "src/main.rs"
+
+[dependencies]
+plkj-core.workspace = true
+plkj-call.workspace = true
+plkj-hotkeys.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+anyhow.workspace = true
+tokio.workspace = true
+futures.workspace = true
+async-channel.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+unicode-segmentation.workspace = true
+chrono.workspace = true
+url.workspace = true
+image.workspace = true

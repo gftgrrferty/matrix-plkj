@@ -1,0 +1,24 @@
+[package]
+name = "plkj-call"
+description = "MatrixRTC (MSC4143) + LiveKit (MSC4195) call engine for plkj"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+plkj-core.workspace = true
+matrix-sdk.workspace = true
+livekit.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+futures.workspace = true
+async-channel.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+url.workspace = true
+rand.workspace = true
+base64.workspace = true
+zeroize.workspace = true
+reqwest.workspace = true

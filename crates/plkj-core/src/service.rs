@@ -1,0 +1,1158 @@
+//! Matrix サービス本体。
+//!
+//! tokio ランタイム上で動き、UI とはチャンネル（[`Command`] / [`CoreEvent`]）だけでやり取りする。
+
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::{Arc, Mutex as StdMutex},
+    time::Duration,
+};
+
+use matrix_sdk_ui::eyeball_im::VectorDiff;
+use futures::{StreamExt, pin_mut};
+use imbl::Vector;
+use matrix_sdk::{
+    Client, Room, RoomMemberships, RoomState,
+    room::edit::EditedContent,
+    media::{MediaFormat, MediaRequestParameters, MediaThumbnailSettings},
+    ruma::{
+        OwnedEventId, OwnedRoomId, OwnedRoomOrAliasId, OwnedUserId, UInt,
+        api::client::{receipt::create_receipt::v3::ReceiptType, room::create_room, uiaa},
+        events::{
+            AnySyncTimelineEvent,
+            receipt::ReceiptThread,
+            room::{
+                encryption::RoomEncryptionEventContent,
+                message::{
+                    OriginalSyncRoomMessageEvent, RoomMessageEventContent,
+                    RoomMessageEventContentWithoutRelation,
+                },
+            },
+            space::child::SpaceChildEventContent,
+            InitialStateEvent,
+        },
+        serde::Raw,
+    },
+};
+use matrix_sdk_ui::{
+    room_list_service::{RoomListItem, filters},
+    sync_service::{self, SyncService},
+    timeline::{
+        AttachmentConfig, RoomExt, Timeline, TimelineEventItemId, TimelineItem,
+        LatestEventValue,
+    },
+};
+use tokio::sync::{Mutex, RwLock};
+use zeroize::Zeroizing;
+
+use crate::{
+    convert::{ConvertCtx, content_summary, convert_item, media_ref_from_mxc, media_source},
+    crypto,
+    model::*,
+    notify::{IncomingMessage, should_notify},
+    secrets::SecretStore,
+    session::{self, AccountIndex},
+    settings::{AppDirs, Settings},
+};
+
+/// UI → コア
+#[derive(Debug)]
+pub enum Command {
+    TryRestore,
+    Login { homeserver: String, username: String, password: Zeroizing<String> },
+    Logout,
+
+    OpenRoom(RoomId),
+    CloseRoom(RoomId),
+    SendMessage { room_id: RoomId, body: String, reply_to: Option<EventId> },
+    EditMessage { room_id: RoomId, item_id: String, event_id: Option<EventId>, body: String },
+    Redact { room_id: RoomId, item_id: String, event_id: Option<EventId> },
+    ToggleReaction { room_id: RoomId, item_id: String, event_id: Option<EventId>, key: String },
+    PaginateBack { room_id: RoomId },
+    Typing { room_id: RoomId, typing: bool },
+    MarkRead { room_id: RoomId },
+    SendFile { room_id: RoomId, path: PathBuf },
+    SaveMedia { media: MediaRef, dest: PathBuf },
+    FetchMedia { media: MediaRef, thumbnail: Option<(u32, u32)> },
+    FetchLinkPreview { url: String },
+    Pin { room_id: RoomId, event_id: EventId, pin: bool },
+
+    CreateRoom { name: String, topic: Option<String>, encrypted: bool },
+    CreateDm { user_id: UserId },
+    JoinRoom(String),
+    LeaveRoom(RoomId),
+    AcceptInvite(RoomId),
+    RejectInvite(RoomId),
+    LoadRoomDetails(RoomId),
+    Invite { room_id: RoomId, user_id: UserId },
+    Kick { room_id: RoomId, user_id: UserId, reason: Option<String> },
+    Ban { room_id: RoomId, user_id: UserId, reason: Option<String> },
+
+    SetDisplayName(String),
+    SetAvatar(PathBuf),
+    LoadDevices,
+    RenameDevice { device_id: String, name: String },
+    DeleteDevice { device_id: String, password: Zeroizing<String> },
+
+    RequestSelfVerification,
+    AcceptVerification { user_id: UserId, flow_id: String },
+    ConfirmSas { user_id: UserId, flow_id: String },
+    MismatchSas { user_id: UserId, flow_id: String },
+    CancelVerification { user_id: UserId, flow_id: String },
+    Recover { key: Zeroizing<String> },
+    ResetRecoveryKey,
+    EnableRecovery,
+    ResetIdentity { password: Zeroizing<String> },
+    RefreshEncryptionStatus,
+
+    IgnoreUser(UserId),
+    UnignoreUser(UserId),
+    LoadIgnoredUsers,
+
+    UpdateSettings(Box<Settings>),
+    ClearCache,
+    SetFocusedRoom(Option<RoomId>),
+}
+
+/// コア → UI
+#[derive(Debug, Clone)]
+pub enum CoreEvent {
+    NeedsLogin,
+    LoginFailed(String),
+    LoggedIn { account: AccountInfo, client: Client, new_identity: bool },
+    LoggedOut,
+    Sync(SyncStatus),
+    Rooms(Arc<Vec<RoomSummary>>),
+    Spaces(Arc<Vec<SpaceSummary>>),
+    Timeline(TimelineSnapshot),
+    Typing { room_id: RoomId, users: Vec<String> },
+    RoomDetails(Box<RoomDetails>),
+    Media { media: MediaRef, thumbnail: Option<(u32, u32)>, bytes: Arc<Vec<u8>> },
+    MediaFailed { media: MediaRef },
+    LinkPreview(LinkPreview),
+    Devices(Vec<DeviceInfo>),
+    Verification(VerificationView),
+    Encryption(EncryptionStatus),
+    /// 新しく生成されたリカバリーキー。表示のみで保存しない。
+    RecoveryKey(RecoveryKeyDisplay),
+    IgnoredUsers(Vec<UserId>),
+    Profile { display_name: Option<String>, avatar: Option<MediaRef> },
+    Notification { room_id: RoomId, title: String, body: String },
+    Info(String),
+    Error(String),
+    JoinedRoom(RoomId),
+}
+
+/// リカバリーキーの表示用ラッパー（Debugで中身を出さない）
+#[derive(Clone)]
+pub struct RecoveryKeyDisplay(pub Arc<Zeroizing<String>>);
+impl std::fmt::Debug for RecoveryKeyDisplay {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RecoveryKeyDisplay([REDACTED])")
+    }
+}
+
+/// UI 側が持つハンドル
+#[derive(Clone)]
+pub struct CoreHandle {
+    pub commands: async_channel::Sender<Command>,
+    pub events: async_channel::Receiver<CoreEvent>,
+    pub runtime: tokio::runtime::Handle,
+}
+
+impl CoreHandle {
+    pub fn send(&self, cmd: Command) {
+        if self.commands.try_send(cmd).is_err() {
+            tracing::error!("コアへのコマンド送信に失敗しました");
+        }
+    }
+}
+
+struct OpenTimeline {
+    timeline: Arc<Timeline>,
+    task: tokio::task::JoinHandle<()>,
+    typing_task: Option<tokio::task::JoinHandle<()>>,
+    reached_start: Arc<std::sync::atomic::AtomicBool>,
+}
+
+struct Session {
+    client: Client,
+    account_key: String,
+    sync: Arc<SyncService>,
+    tasks: Vec<tokio::task::JoinHandle<()>>,
+}
+
+pub(crate) struct Inner {
+    pub(crate) dirs: AppDirs,
+    pub(crate) secrets: Arc<dyn SecretStore>,
+    pub(crate) settings: RwLock<Settings>,
+    pub(crate) events: async_channel::Sender<CoreEvent>,
+    session: Mutex<Option<Session>>,
+    timelines: Mutex<HashMap<RoomId, OpenTimeline>>,
+    focused_room: StdMutex<Option<RoomId>>,
+    started_at: u64,
+}
+
+impl Inner {
+    pub(crate) fn emit(&self, ev: CoreEvent) {
+        let _ = self.events.try_send(ev);
+    }
+
+    pub(crate) fn error(&self, msg: impl Into<String>) {
+        self.emit(CoreEvent::Error(msg.into()));
+    }
+
+    async fn client(&self) -> Option<Client> {
+        self.session.lock().await.as_ref().map(|s| s.client.clone())
+    }
+}
+
+/// サービスを起動する。tokio ランタイムを専用スレッドで動かす。
+pub fn start(dirs: AppDirs, secrets: Arc<dyn SecretStore>, settings: Settings) -> anyhow::Result<CoreHandle> {
+    let (cmd_tx, cmd_rx) = async_channel::unbounded::<Command>();
+    let (ev_tx, ev_rx) = async_channel::unbounded::<CoreEvent>();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_name("plkj-core")
+        .build()?;
+    let handle = runtime.handle().clone();
+    let inner = Arc::new(Inner {
+        dirs,
+        secrets,
+        settings: RwLock::new(settings),
+        events: ev_tx,
+        session: Mutex::new(None),
+        timelines: Mutex::new(HashMap::new()),
+        focused_room: StdMutex::new(None),
+        started_at: now_ms(),
+    });
+    std::thread::Builder::new().name("plkj-runtime".into()).spawn(move || {
+        runtime.block_on(async move {
+            while let Ok(cmd) = cmd_rx.recv().await {
+                let inner = inner.clone();
+                // 各コマンドは独立タスクで処理（長い処理がUIをブロックしないように）
+                tokio::spawn(async move { handle_command(inner, cmd).await });
+            }
+        });
+    })?;
+    Ok(CoreHandle { commands: cmd_tx, events: ev_rx, runtime: handle })
+}
+
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+fn parse_room(id: &str) -> Option<OwnedRoomId> {
+    id.parse().ok()
+}
+
+fn parse_user(id: &str) -> Option<OwnedUserId> {
+    id.parse().ok()
+}
+
+fn item_id(item_id: &str, event_id: &Option<EventId>) -> Option<TimelineEventItemId> {
+    if let Some(e) = event_id {
+        return e.parse::<OwnedEventId>().ok().map(TimelineEventItemId::EventId);
+    }
+    let _ = item_id;
+    None
+}
+
+async fn handle_command(inner: Arc<Inner>, cmd: Command) {
+    if let Err(e) = handle_command_inner(&inner, cmd).await {
+        inner.error(e.to_string());
+    }
+}
+
+async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Result<()> {
+    match cmd {
+        Command::TryRestore => try_restore(inner).await,
+        Command::Login { homeserver, username, password } => {
+            let res = session::login_with_password(&inner.dirs, inner.secrets.as_ref(), &homeserver, &username, password).await;
+            match res {
+                Ok((outcome, new_identity)) => {
+                    AccountIndex { last_account: Some(outcome.account_key.clone()) }.save(&inner.dirs);
+                    start_session(inner, outcome.client, outcome.account_key, new_identity).await;
+                }
+                Err(e) => inner.emit(CoreEvent::LoginFailed(e.to_string())),
+            }
+            Ok(())
+        }
+        Command::Logout => {
+            let sess = inner.session.lock().await.take();
+            close_all_timelines(inner).await;
+            if let Some(s) = sess {
+                s.sync.stop().await;
+                for t in s.tasks {
+                    t.abort();
+                }
+                session::logout(&s.client, &inner.dirs, inner.secrets.as_ref(), &s.account_key).await?;
+            }
+            AccountIndex::default().save(&inner.dirs);
+            inner.emit(CoreEvent::LoggedOut);
+            Ok(())
+        }
+        Command::OpenRoom(room_id) => open_timeline(inner, room_id).await,
+        Command::CloseRoom(room_id) => {
+            if let Some(t) = inner.timelines.lock().await.remove(&room_id) {
+                t.task.abort();
+                if let Some(tt) = t.typing_task {
+                    tt.abort();
+                }
+            }
+            Ok(())
+        }
+        Command::SendMessage { room_id, body, reply_to } => {
+            let tl = timeline(inner, &room_id).await?;
+            let markdown = inner.settings.read().await.preferences.markdown;
+            let content = if markdown {
+                RoomMessageEventContentWithoutRelation::text_markdown(&body)
+            } else {
+                RoomMessageEventContentWithoutRelation::text_plain(&body)
+            };
+            let content = content.add_mentions(mentions_from_body(&body));
+            if let Some(reply) = reply_to.and_then(|e| e.parse::<OwnedEventId>().ok()) {
+                tl.send_reply(content, reply).await?;
+            } else {
+                tl.send(RoomMessageEventContent::from(content).into()).await?;
+            }
+            if let Some(room) = tl.room().client().get_room(tl.room().room_id()) {
+                let _ = room.typing_notice(false).await;
+            }
+            Ok(())
+        }
+        Command::EditMessage { room_id, item_id: iid, event_id, body } => {
+            let tl = timeline(inner, &room_id).await?;
+            let id = item_id(&iid, &event_id).ok_or_else(|| anyhow::anyhow!("編集対象が見つかりません"))?;
+            let markdown = inner.settings.read().await.preferences.markdown;
+            let content = if markdown {
+                RoomMessageEventContentWithoutRelation::text_markdown(&body)
+            } else {
+                RoomMessageEventContentWithoutRelation::text_plain(&body)
+            };
+            tl.edit(&id, EditedContent::RoomMessage(content)).await?;
+            Ok(())
+        }
+        Command::Redact { room_id, item_id: iid, event_id } => {
+            let tl = timeline(inner, &room_id).await?;
+            let id = item_id(&iid, &event_id).ok_or_else(|| anyhow::anyhow!("削除対象が見つかりません"))?;
+            tl.redact(&id, None).await?;
+            Ok(())
+        }
+        Command::ToggleReaction { room_id, item_id: iid, event_id, key } => {
+            let tl = timeline(inner, &room_id).await?;
+            let id = item_id(&iid, &event_id).ok_or_else(|| anyhow::anyhow!("対象が見つかりません"))?;
+            tl.toggle_reaction(&id, &key).await?;
+            Ok(())
+        }
+        Command::PaginateBack { room_id } => {
+            let (tl, flag) = {
+                let map = inner.timelines.lock().await;
+                let t = map.get(&room_id).ok_or_else(|| anyhow::anyhow!("ルームが開かれていません"))?;
+                (t.timeline.clone(), t.reached_start.clone())
+            };
+            let reached = tl.paginate_backwards(30).await?;
+            flag.store(reached, std::sync::atomic::Ordering::Relaxed);
+            Ok(())
+        }
+        Command::Typing { room_id, typing } => {
+            if !inner.settings.read().await.preferences.send_typing {
+                return Ok(());
+            }
+            if let Some(room) = room_by_id(inner, &room_id).await {
+                room.typing_notice(typing).await?;
+            }
+            Ok(())
+        }
+        Command::MarkRead { room_id } => {
+            let tl = timeline(inner, &room_id).await?;
+            // 「既読を送る」がオフなら、他人に見えない m.read.private を送る
+            let receipt = if inner.settings.read().await.preferences.send_read_receipts {
+                ReceiptType::Read
+            } else {
+                ReceiptType::ReadPrivate
+            };
+            tl.mark_as_read(receipt).await?;
+            Ok(())
+        }
+        Command::SendFile { room_id, path } => {
+            let tl = timeline(inner, &room_id).await?;
+            let mime = mime_guess::from_path(&path).first_or_octet_stream();
+            tl.send_attachment(path, mime, AttachmentConfig::default()).await?;
+            Ok(())
+        }
+        Command::SaveMedia { media, dest } => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let source = media_source(&media).ok_or_else(|| anyhow::anyhow!("不正なメディア"))?;
+            let bytes = client
+                .media()
+                .get_media_content(&MediaRequestParameters { source, format: MediaFormat::File }, true)
+                .await?;
+            tokio::fs::write(&dest, bytes).await?;
+            inner.emit(CoreEvent::Info(format!("保存しました: {}", dest.display())));
+            Ok(())
+        }
+        Command::FetchMedia { media, thumbnail } => {
+            let Some(client) = inner.client().await else { return Ok(()) };
+            let Some(source) = media_source(&media) else { return Ok(()) };
+            let format = match thumbnail {
+                Some((w, h)) => MediaFormat::Thumbnail(MediaThumbnailSettings::new(UInt::from(w), UInt::from(h))),
+                None => MediaFormat::File,
+            };
+            match client.media().get_media_content(&MediaRequestParameters { source, format }, true).await {
+                Ok(bytes) => inner.emit(CoreEvent::Media { media, thumbnail, bytes: Arc::new(bytes) }),
+                Err(e) => {
+                    tracing::debug!("media fetch failed: {e}");
+                    inner.emit(CoreEvent::MediaFailed { media });
+                }
+            }
+            Ok(())
+        }
+        Command::FetchLinkPreview { url } => {
+            if !inner.settings.read().await.preferences.link_previews {
+                return Ok(());
+            }
+            let Some(client) = inner.client().await else { return Ok(()) };
+            if let Some(p) = crate::link_preview::fetch(&client, &url).await {
+                inner.emit(CoreEvent::LinkPreview(p));
+            }
+            Ok(())
+        }
+        Command::Pin { room_id, event_id, pin } => {
+            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
+            let eid: OwnedEventId = event_id.parse()?;
+            if pin {
+                room.pin_event(&eid).await?;
+            } else {
+                room.unpin_event(&eid).await?;
+            }
+            load_room_details(inner, &room_id).await
+        }
+        Command::CreateRoom { name, topic, encrypted } => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let mut req = create_room::v3::Request::new();
+            req.name = Some(name);
+            req.topic = topic;
+            if encrypted {
+                let ev = InitialStateEvent::with_empty_state_key(RoomEncryptionEventContent::with_recommended_defaults());
+                req.initial_state = vec![Raw::new(&ev)?.cast_unchecked()];
+            }
+            let room = client.create_room(req).await?;
+            inner.emit(CoreEvent::JoinedRoom(room.room_id().to_string()));
+            Ok(())
+        }
+        Command::CreateDm { user_id } => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!("ユーザーIDの形式が正しくありません"))?;
+            let room = match client.get_dm_room(&uid) {
+                Some(r) => r,
+                None => client.create_dm(&uid).await?,
+            };
+            inner.emit(CoreEvent::JoinedRoom(room.room_id().to_string()));
+            Ok(())
+        }
+        Command::JoinRoom(id_or_alias) => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let id: OwnedRoomOrAliasId = id_or_alias.trim().parse().map_err(|_| anyhow::anyhow!("ルームIDまたはエイリアスの形式が正しくありません"))?;
+            let room = client.join_room_by_id_or_alias(&id, &[]).await?;
+            inner.emit(CoreEvent::JoinedRoom(room.room_id().to_string()));
+            Ok(())
+        }
+        Command::LeaveRoom(room_id) | Command::RejectInvite(room_id) => {
+            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
+            room.leave().await?;
+            Ok(())
+        }
+        Command::AcceptInvite(room_id) => {
+            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
+            room.join().await?;
+            inner.emit(CoreEvent::JoinedRoom(room_id));
+            Ok(())
+        }
+        Command::LoadRoomDetails(room_id) => load_room_details(inner, &room_id).await,
+        Command::Invite { room_id, user_id } => {
+            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
+            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!("ユーザーIDの形式が正しくありません"))?;
+            room.invite_user_by_id(&uid).await?;
+            inner.emit(CoreEvent::Info(format!("{user_id} を招待しました")));
+            load_room_details(inner, &room_id).await
+        }
+        Command::Kick { room_id, user_id, reason } => {
+            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
+            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!("ユーザーIDが不正です"))?;
+            room.kick_user(&uid, reason.as_deref()).await?;
+            load_room_details(inner, &room_id).await
+        }
+        Command::Ban { room_id, user_id, reason } => {
+            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
+            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!("ユーザーIDが不正です"))?;
+            room.ban_user(&uid, reason.as_deref()).await?;
+            load_room_details(inner, &room_id).await
+        }
+        Command::SetDisplayName(name) => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            client.account().set_display_name(Some(&name)).await?;
+            emit_profile(inner, &client).await;
+            Ok(())
+        }
+        Command::SetAvatar(path) => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let data = tokio::fs::read(&path).await?;
+            let mime = mime_guess::from_path(&path).first_or_octet_stream();
+            if mime.type_() != mime::IMAGE {
+                anyhow::bail!("画像ファイルを選択してください");
+            }
+            client.account().upload_avatar(&mime, data).await?;
+            emit_profile(inner, &client).await;
+            Ok(())
+        }
+        Command::LoadDevices => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            crypto::emit_devices(inner, &client).await
+        }
+        Command::RenameDevice { device_id, name } => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            client.rename_device(device_id.as_str().into(), &name).await?;
+            crypto::emit_devices(inner, &client).await
+        }
+        Command::DeleteDevice { device_id, password } => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            crypto::delete_device(&client, &device_id, password).await?;
+            crypto::emit_devices(inner, &client).await
+        }
+        Command::RequestSelfVerification => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            crypto::request_self_verification(inner.clone(), client).await
+        }
+        Command::AcceptVerification { user_id, flow_id } => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            crypto::accept_verification(inner.clone(), client, &user_id, &flow_id).await
+        }
+        Command::ConfirmSas { user_id, flow_id } => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            crypto::confirm_sas(inner, &client, &user_id, &flow_id, true).await
+        }
+        Command::MismatchSas { user_id, flow_id } => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            crypto::confirm_sas(inner, &client, &user_id, &flow_id, false).await
+        }
+        Command::CancelVerification { user_id, flow_id } => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            crypto::cancel_verification(&client, &user_id, &flow_id).await
+        }
+        Command::Recover { key } => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            // リカバリーキーは入力時に使うだけで保存しない
+            client.encryption().recovery().recover(key.trim()).await.map_err(|e| anyhow::anyhow!("リカバリーキーで復元できませんでした: {e}"))?;
+            drop(key);
+            inner.emit(CoreEvent::Info("リカバリーキーで鍵を復元しました".into()));
+            crypto::emit_status(inner, &client).await;
+            Ok(())
+        }
+        Command::EnableRecovery => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let key = client.encryption().recovery().enable().await?;
+            inner.emit(CoreEvent::RecoveryKey(RecoveryKeyDisplay(Arc::new(Zeroizing::new(key)))));
+            crypto::emit_status(inner, &client).await;
+            Ok(())
+        }
+        Command::ResetRecoveryKey => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let key = client.encryption().recovery().reset_key().await?;
+            inner.emit(CoreEvent::RecoveryKey(RecoveryKeyDisplay(Arc::new(Zeroizing::new(key)))));
+            crypto::emit_status(inner, &client).await;
+            Ok(())
+        }
+        Command::ResetIdentity { password } => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            crypto::reset_identity(inner, &client, password).await
+        }
+        Command::RefreshEncryptionStatus => {
+            if let Some(client) = inner.client().await {
+                crypto::emit_status(inner, &client).await;
+            }
+            Ok(())
+        }
+        Command::IgnoreUser(user_id) => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!("ユーザーIDが不正です"))?;
+            client.account().ignore_user(&uid).await?;
+            emit_ignored(inner, &client).await;
+            Ok(())
+        }
+        Command::UnignoreUser(user_id) => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!("ユーザーIDが不正です"))?;
+            client.account().unignore_user(&uid).await?;
+            emit_ignored(inner, &client).await;
+            Ok(())
+        }
+        Command::LoadIgnoredUsers => {
+            if let Some(client) = inner.client().await {
+                emit_ignored(inner, &client).await;
+            }
+            Ok(())
+        }
+        Command::UpdateSettings(s) => {
+            let path = inner.dirs.settings_file();
+            s.save(&path)?;
+            let changed_timeline_opts = {
+                let old = inner.settings.read().await;
+                old.preferences.show_join_leave != s.preferences.show_join_leave
+                    || old.preferences.show_read_receipts != s.preferences.show_read_receipts
+            };
+            *inner.settings.write().await = *s;
+            if changed_timeline_opts {
+                // 再購読して表示を作り直す
+                let rooms: Vec<RoomId> = inner.timelines.lock().await.keys().cloned().collect();
+                for r in rooms {
+                    close_timeline(inner, &r).await;
+                    open_timeline(inner, r).await?;
+                }
+            }
+            Ok(())
+        }
+        Command::ClearCache => {
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            close_all_timelines(inner).await;
+            if let Some(cache) = client.event_cache() {
+                cache.clear_all_rooms().await?;
+            }
+            if let Ok(store) = client.media_store().lock().await
+                && let Err(e) = store.clean().await
+            {
+                tracing::warn!("media cache clean failed: {e}");
+            }
+            inner.emit(CoreEvent::Info("キャッシュを消去しました".into()));
+            Ok(())
+        }
+        Command::SetFocusedRoom(room) => {
+            *inner.focused_room.lock().unwrap() = room;
+            Ok(())
+        }
+    }
+}
+
+async fn try_restore(inner: &Arc<Inner>) -> anyhow::Result<()> {
+    let idx = AccountIndex::load(&inner.dirs);
+    let Some(key) = idx.last_account else {
+        inner.emit(CoreEvent::NeedsLogin);
+        return Ok(());
+    };
+    match session::restore(&inner.dirs, inner.secrets.as_ref(), &key).await {
+        Ok(Some(outcome)) => {
+            start_session(inner, outcome.client, outcome.account_key, false).await;
+        }
+        Ok(None) => inner.emit(CoreEvent::NeedsLogin),
+        Err(e) => {
+            inner.emit(CoreEvent::LoginFailed(e.to_string()));
+            inner.emit(CoreEvent::NeedsLogin);
+        }
+    }
+    Ok(())
+}
+
+async fn start_session(inner: &Arc<Inner>, client: Client, account_key: String, new_identity: bool) {
+    let sync = match SyncService::builder(client.clone()).build().await {
+        Ok(s) => Arc::new(s),
+        Err(e) => {
+            inner.emit(CoreEvent::LoginFailed(format!(
+                "同期サービスを開始できません（ホームサーバーが Simplified Sliding Sync に対応している必要があります）: {e}"
+            )));
+            return;
+        }
+    };
+    let mut tasks = Vec::new();
+
+    // トークン更新を保管庫へ反映
+    {
+        let inner2 = inner.clone();
+        let client2 = client.clone();
+        let key = account_key.clone();
+        let mut rx = client.subscribe_to_session_changes();
+        tasks.push(tokio::spawn(async move {
+            while let Ok(change) = rx.recv().await {
+                match change {
+                    matrix_sdk::SessionChange::TokensRefreshed => {
+                        if let Err(e) = session::persist_tokens(&client2, inner2.secrets.as_ref(), &key) {
+                            inner2.error(e.to_string());
+                        }
+                    }
+                    matrix_sdk::SessionChange::UnknownToken(_) => {
+                        inner2.error("セッションが無効になりました。再度ログインしてください。");
+                        let _ = crate::secrets::AccountSecrets::new(inner2.secrets.as_ref(), key.clone()).clear();
+                        inner2.emit(CoreEvent::LoggedOut);
+                        break;
+                    }
+                }
+            }
+        }));
+    }
+
+    // 同期状態
+    {
+        let inner2 = inner.clone();
+        let mut state = sync.state();
+        tasks.push(tokio::spawn(async move {
+            loop {
+                let s = state.get();
+                inner2.emit(CoreEvent::Sync(match s {
+                    sync_service::State::Running => SyncStatus::Running,
+                    sync_service::State::Idle | sync_service::State::Terminated => SyncStatus::Idle,
+                    sync_service::State::Error(_) => SyncStatus::Error,
+                    sync_service::State::Offline => SyncStatus::Offline,
+                }));
+                if state.next().await.is_none() {
+                    break;
+                }
+            }
+        }));
+    }
+
+    // ルーム一覧
+    {
+        let inner2 = inner.clone();
+        let rls = sync.room_list_service();
+        let client2 = client.clone();
+        tasks.push(tokio::spawn(async move {
+            if let Err(e) = run_room_list(inner2.clone(), client2, rls).await {
+                inner2.error(format!("ルーム一覧の取得に失敗: {e}"));
+            }
+        }));
+    }
+
+    // 通知用のメッセージハンドラ
+    {
+        let inner2 = inner.clone();
+        client.add_event_handler(move |ev: OriginalSyncRoomMessageEvent, room: Room| {
+            let inner2 = inner2.clone();
+            async move { on_message_for_notification(inner2, ev, room).await }
+        });
+    }
+
+    crypto::install_verification_handlers(inner.clone(), &client);
+
+    sync.start().await;
+
+    let account = AccountInfo {
+        user_id: client.user_id().map(|u| u.to_string()).unwrap_or_default(),
+        device_id: client.device_id().map(|d| d.to_string()).unwrap_or_default(),
+        homeserver: client.homeserver().to_string(),
+        display_name: None,
+        avatar: None,
+    };
+    *inner.session.lock().await = Some(Session { client: client.clone(), account_key, sync, tasks });
+    inner.emit(CoreEvent::LoggedIn { account, client: client.clone(), new_identity });
+
+    // 新しいアイデンティティを作成した場合はリカバリー（鍵バックアップ）を有効化してキーを表示
+    if new_identity {
+        match client.encryption().recovery().enable().await {
+            Ok(key) => inner.emit(CoreEvent::RecoveryKey(RecoveryKeyDisplay(Arc::new(Zeroizing::new(key))))),
+            Err(e) => inner.error(format!("鍵バックアップを有効化できませんでした: {e}")),
+        }
+    }
+    emit_profile(inner, &client).await;
+    crypto::emit_status(inner, &client).await;
+    crypto::spawn_status_watchers(inner.clone(), &client);
+}
+
+async fn emit_profile(inner: &Arc<Inner>, client: &Client) {
+    let dn = client.account().get_display_name().await.ok().flatten();
+    let av = client.account().get_avatar_url().await.ok().flatten().map(|u| media_ref_from_mxc(&u));
+    inner.emit(CoreEvent::Profile { display_name: dn, avatar: av });
+}
+
+async fn emit_ignored(inner: &Arc<Inner>, client: &Client) {
+    use matrix_sdk::ruma::events::ignored_user_list::IgnoredUserListEventContent;
+    let list = client
+        .account()
+        .account_data::<IgnoredUserListEventContent>()
+        .await
+        .ok()
+        .flatten()
+        .and_then(|raw| raw.deserialize().ok())
+        .map(|c| c.ignored_users.keys().map(|u| u.to_string()).collect())
+        .unwrap_or_default();
+    inner.emit(CoreEvent::IgnoredUsers(list));
+}
+
+async fn room_by_id(inner: &Arc<Inner>, room_id: &str) -> Option<Room> {
+    let client = inner.client().await?;
+    client.get_room(&parse_room(room_id)?)
+}
+
+async fn timeline(inner: &Arc<Inner>, room_id: &str) -> anyhow::Result<Arc<Timeline>> {
+    if let Some(t) = inner.timelines.lock().await.get(room_id) {
+        return Ok(t.timeline.clone());
+    }
+    open_timeline(inner, room_id.to_string()).await?;
+    inner
+        .timelines
+        .lock()
+        .await
+        .get(room_id)
+        .map(|t| t.timeline.clone())
+        .ok_or_else(|| anyhow::anyhow!("タイムラインを開けません"))
+}
+
+async fn close_timeline(inner: &Arc<Inner>, room_id: &str) {
+    if let Some(t) = inner.timelines.lock().await.remove(room_id) {
+        t.task.abort();
+        if let Some(tt) = t.typing_task {
+            tt.abort();
+        }
+    }
+}
+
+async fn close_all_timelines(inner: &Arc<Inner>) {
+    let mut map = inner.timelines.lock().await;
+    for (_, t) in map.drain() {
+        t.task.abort();
+        if let Some(tt) = t.typing_task {
+            tt.abort();
+        }
+    }
+}
+
+async fn open_timeline(inner: &Arc<Inner>, room_id: RoomId) -> anyhow::Result<()> {
+    if inner.timelines.lock().await.contains_key(&room_id) {
+        return Ok(());
+    }
+    let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
+    let tl = Arc::new(room.timeline().await?);
+    let own = room.own_user_id().to_string();
+    let reached_start = Arc::new(std::sync::atomic::AtomicBool::new(false));
+
+    let task = {
+        let inner2 = inner.clone();
+        let tl2 = tl.clone();
+        let room_id2 = room_id.clone();
+        let reached = reached_start.clone();
+        tokio::spawn(async move {
+            let (items, stream) = tl2.subscribe().await;
+            let mut items: Vector<Arc<TimelineItem>> = items;
+            pin_mut!(stream);
+            emit_timeline(&inner2, &room_id2, &items, &own, reached.load(std::sync::atomic::Ordering::Relaxed)).await;
+            while let Some(diffs) = stream.next().await {
+                for d in diffs {
+                    d.apply(&mut items);
+                }
+                emit_timeline(&inner2, &room_id2, &items, &own, reached.load(std::sync::atomic::Ordering::Relaxed)).await;
+            }
+        })
+    };
+
+    let typing_task = {
+        let inner2 = inner.clone();
+        let room2 = room.clone();
+        let room_id2 = room_id.clone();
+        Some(tokio::spawn(async move {
+            let (_guard, mut rx) = room2.subscribe_to_typing_notifications();
+            while let Ok(users) = rx.recv().await {
+                let mut names = Vec::new();
+                for u in users {
+                    let name = match room2.get_member_no_sync(&u).await {
+                        Ok(Some(m)) => m.name().to_string(),
+                        _ => u.to_string(),
+                    };
+                    names.push(name);
+                }
+                inner2.emit(CoreEvent::Typing { room_id: room_id2.clone(), users: names });
+            }
+        }))
+    };
+
+    inner.timelines.lock().await.insert(room_id.clone(), OpenTimeline { timeline: tl.clone(), task, typing_task, reached_start });
+    // 初回は少し過去ログを読み込む
+    let _ = tl.paginate_backwards(30).await;
+    Ok(())
+}
+
+async fn emit_timeline(inner: &Arc<Inner>, room_id: &str, items: &Vector<Arc<TimelineItem>>, own: &str, reached_start: bool) {
+    let prefs = inner.settings.read().await.preferences.clone();
+    let ctx = ConvertCtx { show_join_leave: prefs.show_join_leave, show_read_receipts: prefs.show_read_receipts, own_user_id: own };
+    let entries: Vec<TimelineEntry> = items.iter().filter_map(|i| convert_item(i, &ctx)).collect();
+    let at_start = reached_start || entries.iter().any(|e| matches!(e, TimelineEntry::TimelineStart));
+    inner.emit(CoreEvent::Timeline(TimelineSnapshot {
+        room_id: room_id.to_string(),
+        entries: Arc::new(entries),
+        reached_start: at_start,
+        paginating: false,
+    }));
+}
+
+/// 本文中の `@user:server` からメンション情報を作る（m.mentions）
+fn mentions_from_body(body: &str) -> matrix_sdk::ruma::events::Mentions {
+    use std::sync::LazyLock;
+    static RE: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"@[a-zA-Z0-9._=\-/+]+:[a-zA-Z0-9.\-]+(?::\d+)?").unwrap());
+    let users: Vec<OwnedUserId> = RE.find_iter(body).filter_map(|m| m.as_str().parse().ok()).collect();
+    let mut mentions = matrix_sdk::ruma::events::Mentions::with_user_ids(users);
+    if body.contains("@room") {
+        mentions.room = true;
+    }
+    mentions
+}
+
+async fn run_room_list(
+    inner: Arc<Inner>,
+    client: Client,
+    rls: Arc<matrix_sdk_ui::RoomListService>,
+) -> anyhow::Result<()> {
+    let all = rls.all_rooms().await?;
+    let (stream, controller) = all.entries_with_dynamic_adapters(100_000);
+    controller.set_filter(Box::new(filters::new_filter_non_left()));
+    pin_mut!(stream);
+    let mut rooms: Vector<RoomListItem> = Vector::new();
+    // 連続更新はまとめて処理する
+    let mut debounce = tokio::time::interval(Duration::from_millis(250));
+    debounce.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut dirty = false;
+    // ルーム情報の更新（未読数・最終メッセージ）も拾う
+    let mut info_rx = client.room_info_notable_update_receiver();
+    loop {
+        tokio::select! {
+            diffs = stream.next() => {
+                let Some(diffs) = diffs else { break };
+                for d in diffs {
+                    apply_diff(&mut rooms, d);
+                }
+                dirty = true;
+            }
+            r = info_rx.recv() => {
+                if r.is_err() && matches!(r, Err(tokio::sync::broadcast::error::RecvError::Closed)) { break; }
+                dirty = true;
+            }
+            _ = debounce.tick() => {
+                if dirty {
+                    dirty = false;
+                    let summaries = build_summaries(&rooms).await;
+                    let spaces = build_spaces(&rooms, &summaries).await;
+                    let summaries = attach_parents(summaries, &spaces);
+                    inner.emit(CoreEvent::Rooms(Arc::new(summaries)));
+                    inner.emit(CoreEvent::Spaces(Arc::new(spaces)));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn apply_diff(v: &mut Vector<RoomListItem>, d: VectorDiff<RoomListItem>) {
+    d.apply(v);
+}
+
+async fn build_summaries(rooms: &Vector<RoomListItem>) -> Vec<RoomSummary> {
+    let mut out = Vec::with_capacity(rooms.len());
+    for item in rooms.iter() {
+        let room: &Room = item;
+        out.push(summarize(room).await);
+    }
+    out
+}
+
+pub(crate) async fn summarize(room: &Room) -> RoomSummary {
+    let name = room.display_name().await.map(|n| n.to_string()).unwrap_or_else(|_| room.room_id().to_string());
+    let is_dm = room.is_direct().await.unwrap_or(false);
+    let membership = match room.state() {
+        RoomState::Joined => Membership::Joined,
+        RoomState::Invited => Membership::Invited,
+        RoomState::Left => Membership::Left,
+        RoomState::Banned => Membership::Banned,
+        RoomState::Knocked => Membership::Knocked,
+    };
+    let (preview, preview_sender, last_ts, inviter) = match room.latest_event().await {
+        LatestEventValue::Remote { timestamp, profile, content, sender, .. } => {
+            let s = match profile {
+                matrix_sdk_ui::timeline::TimelineDetails::Ready(p) => p.display_name.unwrap_or_else(|| sender.to_string()),
+                _ => sender.to_string(),
+            };
+            (content_summary(&content), Some(s), u64::from(timestamp.0), None)
+        }
+        LatestEventValue::Local { timestamp, content, .. } => (content_summary(&content), None, u64::from(timestamp.0), None),
+        LatestEventValue::RemoteInvite { timestamp, inviter, .. } => {
+            (Some("招待されています".into()), None, u64::from(timestamp.0), inviter.map(|u| u.to_string()))
+        }
+        LatestEventValue::None => (None, None, room.recency_stamp().map(|r| u64::from(r)).unwrap_or(0), None),
+    };
+    let counts = room.unread_notification_counts();
+    RoomSummary {
+        room_id: room.room_id().to_string(),
+        name,
+        avatar: room.avatar_url().map(|u| media_ref_from_mxc(&u)),
+        is_dm,
+        is_space: room.is_space(),
+        is_encrypted: room.encryption_state().is_encrypted(),
+        membership,
+        unread_messages: room.num_unread_messages(),
+        unread_notifications: room.num_unread_notifications().max(counts.notification_count),
+        unread_mentions: room.num_unread_mentions().max(counts.highlight_count),
+        marked_unread: room.is_marked_unread(),
+        preview,
+        preview_sender,
+        last_activity: last_ts,
+        inviter,
+        has_active_call: room.has_active_room_call(),
+        parent_spaces: Vec::new(),
+        canonical_alias: room.canonical_alias().map(|a| a.to_string()),
+    }
+}
+
+async fn build_spaces(rooms: &Vector<RoomListItem>, summaries: &[RoomSummary]) -> Vec<SpaceSummary> {
+    let mut out = Vec::new();
+    for item in rooms.iter() {
+        let room: &Room = item;
+        if !room.is_space() || room.state() != RoomState::Joined {
+            continue;
+        }
+        let mut children = Vec::new();
+        if let Ok(evs) = room.get_state_events_static::<SpaceChildEventContent>().await {
+            for raw in evs {
+                if let Ok(ev) = raw.deserialize() {
+                    // via が空の child は削除扱い
+                    let (state_key, via_empty) = match &ev {
+                        matrix_sdk::deserialized_responses::SyncOrStrippedState::Sync(s) => match s {
+                            matrix_sdk::ruma::events::SyncStateEvent::Original(o) => (o.state_key.to_string(), o.content.via.is_empty()),
+                            _ => (String::new(), true),
+                        },
+                        matrix_sdk::deserialized_responses::SyncOrStrippedState::Stripped(s) => {
+                            (s.state_key.to_string(), s.content.via.as_ref().is_none_or(|v| v.is_empty()))
+                        }
+                    };
+                    if !via_empty && !state_key.is_empty() {
+                        children.push(state_key);
+                    }
+                }
+            }
+        }
+        let name = summaries
+            .iter()
+            .find(|s| s.room_id == room.room_id().as_str())
+            .map(|s| s.name.clone())
+            .unwrap_or_else(|| room.room_id().to_string());
+        out.push(SpaceSummary {
+            room_id: room.room_id().to_string(),
+            name,
+            avatar: room.avatar_url().map(|u| media_ref_from_mxc(&u)),
+            children,
+        });
+    }
+    out
+}
+
+fn attach_parents(mut summaries: Vec<RoomSummary>, spaces: &[SpaceSummary]) -> Vec<RoomSummary> {
+    let mut parents: HashMap<&str, Vec<String>> = HashMap::new();
+    for sp in spaces {
+        for c in &sp.children {
+            parents.entry(c.as_str()).or_default().push(sp.room_id.clone());
+        }
+    }
+    for s in &mut summaries {
+        if let Some(p) = parents.get(s.room_id.as_str()) {
+            s.parent_spaces = p.clone();
+        }
+    }
+    summaries
+}
+
+async fn load_room_details(inner: &Arc<Inner>, room_id: &str) -> anyhow::Result<()> {
+    let room = room_by_id(inner, room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
+    let _ = room.sync_members().await;
+    let members = room.members(RoomMemberships::JOIN | RoomMemberships::INVITE).await?;
+    let mut list: Vec<MemberInfo> = members
+        .iter()
+        .map(|m| MemberInfo {
+            user_id: m.user_id().to_string(),
+            display_name: m.name().to_string(),
+            avatar: m.avatar_url().map(media_ref_from_mxc),
+            power_level: power_to_i64(m.power_level()),
+            membership: match m.membership() {
+                matrix_sdk::ruma::events::room::member::MembershipState::Invite => Membership::Invited,
+                _ => Membership::Joined,
+            },
+        })
+        .collect();
+    list.sort_by(|a, b| b.power_level.cmp(&a.power_level).then(a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase())));
+    let own = room.get_member_no_sync(room.own_user_id()).await.ok().flatten();
+    let pl = room.power_levels().await.ok();
+    let can_pin = pl
+        .as_ref()
+        .map(|p| p.user_can_send_state(room.own_user_id(), matrix_sdk::ruma::events::StateEventType::RoomPinnedEvents))
+        .unwrap_or(false);
+    let details = RoomDetails {
+        room_id: room_id.to_string(),
+        name: room.display_name().await.map(|n| n.to_string()).unwrap_or_default(),
+        topic: room.topic(),
+        canonical_alias: room.canonical_alias().map(|a| a.to_string()),
+        alt_aliases: room.alt_aliases().iter().map(|a| a.to_string()).collect(),
+        avatar: room.avatar_url().map(|u| media_ref_from_mxc(&u)),
+        is_encrypted: room.encryption_state().is_encrypted(),
+        is_dm: room.is_direct().await.unwrap_or(false),
+        joined_count: room.joined_members_count(),
+        members: list,
+        pinned: room.pinned_event_ids().unwrap_or_default().iter().map(|e| e.to_string()).collect(),
+        own_power_level: own.as_ref().map(|m| power_to_i64(m.power_level())).unwrap_or(0),
+        can_kick: own.as_ref().map(|m| m.can_kick()).unwrap_or(false),
+        can_ban: own.as_ref().map(|m| m.can_ban()).unwrap_or(false),
+        can_invite: own.as_ref().map(|m| m.can_invite()).unwrap_or(false),
+        can_pin,
+    };
+    inner.emit(CoreEvent::RoomDetails(Box::new(details)));
+    Ok(())
+}
+
+fn power_to_i64(p: matrix_sdk::ruma::events::room::power_levels::UserPowerLevel) -> i64 {
+    use matrix_sdk::ruma::events::room::power_levels::UserPowerLevel;
+    match p {
+        UserPowerLevel::Infinite => i64::MAX,
+        UserPowerLevel::Int(i) => i.into(),
+        #[allow(unreachable_patterns)]
+        _ => 0,
+    }
+}
+
+async fn on_message_for_notification(inner: Arc<Inner>, ev: OriginalSyncRoomMessageEvent, room: Room) {
+    let own = room.own_user_id();
+    if ev.sender == own {
+        return;
+    }
+    // 起動前のイベント（初回同期の過去分）は通知しない
+    if u64::from(ev.origin_server_ts.0) + 5_000 < inner.started_at {
+        return;
+    }
+    if inner.focused_room.lock().unwrap().as_deref() == Some(room.room_id().as_str()) {
+        return;
+    }
+    let settings = inner.settings.read().await.clone();
+    let room_mode = settings.room_notify_mode(room.room_id().as_str());
+    let room_name = room.display_name().await.map(|n| n.to_string()).unwrap_or_default();
+    let sender_name = match room.get_member_no_sync(&ev.sender).await {
+        Ok(Some(m)) => m.name().to_string(),
+        _ => ev.sender.to_string(),
+    };
+    let own_member = room.get_member_no_sync(own).await.ok().flatten();
+    let own_name = own_member.as_ref().and_then(|m| m.display_name().map(ToOwned::to_owned));
+    let localpart = own.localpart().to_string();
+    let mut names: Vec<&str> = vec![own.as_str(), localpart.as_str()];
+    if let Some(n) = own_name.as_deref() {
+        names.push(n);
+    }
+    let mentions = ev.content.mentions.as_ref();
+    let body = ev.content.body().to_string();
+    let msg = IncomingMessage {
+        room_id: room.room_id().as_str(),
+        room_name: &room_name,
+        sender_name: &sender_name,
+        body: &body,
+        is_dm: room.is_direct().await.unwrap_or(false),
+        mentions_me: mentions.is_some_and(|m| m.user_ids.contains(own)),
+        mentions_room: mentions.is_some_and(|m| m.room),
+    };
+    if let Some(n) = should_notify(&settings.notifications, room_mode, &names, &msg) {
+        inner.emit(CoreEvent::Notification { room_id: n.room_id, title: n.title, body: n.body });
+    }
+}
+
+#[allow(dead_code)]
+fn unused(_: HashSet<()>, _: ReceiptThread, _: uiaa::AuthData, _: AnySyncTimelineEvent) {}
