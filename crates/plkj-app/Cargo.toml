@@ -31,7 +31,7 @@ image.workspace = true
 zeroize.workspace = true
 directories.workspace = true
 
-# macOS: シェーダーを実行時にコンパイルする（Xcode 26 以降は Metal Toolchain が別ダウンロードのため、
+# macOS: font-kit が無いと文字が描画されない。シェーダーは実行時にコンパイルする（Xcode 26 以降は Metal Toolchain が別ダウンロードのため、
 # ビルド時の metal コマンドに頼らない。実行時のコンパイルは OS 標準の Metal で行われる）
 [target.'cfg(target_os = "macos")'.dependencies]
-gpui_platform = { workspace = true, features = ["runtime_shaders"] }
+gpui_platform = { workspace = true, features = ["runtime_shaders", "font-kit"] }
