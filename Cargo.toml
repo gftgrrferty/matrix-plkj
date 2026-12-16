@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/plkj-core", "crates/plkj-call", "crates/plkj-hotkeys", "crates/plkj-app"]
+members = ["crates/plkj-i18n", "crates/plkj-core", "crates/plkj-call", "crates/plkj-hotkeys", "crates/plkj-app"]
 default-members = ["crates/plkj-app"]
 
 [workspace.package]
@@ -9,6 +9,7 @@ edition = "2024"
 license = "Apache-2.0"
 
 [workspace.dependencies]
+plkj-i18n = { path = "crates/plkj-i18n" }
 plkj-core = { path = "crates/plkj-core" }
 plkj-call = { path = "crates/plkj-call" }
 plkj-hotkeys = { path = "crates/plkj-hotkeys" }

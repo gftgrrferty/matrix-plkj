@@ -5,6 +5,7 @@
 //! - パスワードやリカバリーキーは保存しない
 //! - 保管庫が使えない場合は**平文に落とさず**エラーを返す
 
+use plkj_i18n::{t};
 use std::{collections::HashMap, sync::Mutex};
 
 use base64::Engine;
@@ -15,11 +16,11 @@ pub const KEYRING_SERVICE: &str = "dev.plkj.plkj";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SecretError {
-    #[error("OSの鍵保管庫が利用できません: {0}。平文での保存は行いません。")]
+    #[error("{}", plkj_i18n::tf!("OSの鍵保管庫が利用できません: {0}。平文での保存は行いません。", "The OS keychain is not available: {0}. Secrets are never stored in plain text.", .0))]
     Unavailable(String),
-    #[error("鍵保管庫の操作に失敗しました: {0}")]
+    #[error("{}", plkj_i18n::tf!("鍵保管庫の操作に失敗しました: {0}", "Keychain operation failed: {0}", .0))]
     Backend(String),
-    #[error("保存データが壊れています")]
+    #[error("{}", plkj_i18n::t!("保存データが壊れています", "Stored data is corrupted"))]
     Corrupt,
 }
 
@@ -161,7 +162,7 @@ impl<'a> AccountSecrets<'a> {
         // 書き込めたことを読み戻して確認（保管庫が黙って失敗する環境対策）
         match self.store.get(&self.db_key())? {
             Some(p) if *p == *pass => Ok(pass),
-            _ => Err(SecretError::Unavailable("書き込んだ値を読み戻せませんでした".into())),
+            _ => Err(SecretError::Unavailable(t!("書き込んだ値を読み戻せませんでした", "Could not read back the stored value").into())),
         }
     }
 

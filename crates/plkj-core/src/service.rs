@@ -2,6 +2,7 @@
 //!
 //! tokio ランタイム上で動き、UI とはチャンネル（[`Command`] / [`CoreEvent`]）だけでやり取りする。
 
+use plkj_i18n::{t, tf};
 use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
@@ -305,7 +306,7 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
             Ok(())
         }
         Command::CheckLogout => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             let recovery_ok = matches!(client.encryption().recovery().state(), matrix_sdk::encryption::recovery::RecoveryState::Enabled);
             let devices = client.devices().await.map(|r| r.devices.len()).unwrap_or(2);
             inner.emit(CoreEvent::LogoutCheck { risky: !recovery_ok && devices <= 1 });
@@ -315,7 +316,7 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
             let tl = timeline(inner, &room_id).await?;
             let id = TimelineEventItemId::TransactionId(item_id.into());
             if !tl.retry_send(&id, matrix_sdk_ui::timeline::SendTarget::Event).await? {
-                inner.emit(CoreEvent::Info("再送するメッセージはありません".into()));
+                inner.emit(CoreEvent::Info(t!("再送するメッセージはありません", "There is no message to resend").into()));
             }
             Ok(())
         }
@@ -326,7 +327,7 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
             Ok(())
         }
         Command::SearchUsers(term) => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             let mut results: Vec<UserSearchResult> = Vec::new();
             if let Ok(resp) = client.search_users(&term, 20).await {
                 for u in resp.results {
@@ -377,7 +378,7 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
         }
         Command::EditMessage { room_id, item_id: iid, event_id, body } => {
             let tl = timeline(inner, &room_id).await?;
-            let id = item_id(&iid, &event_id).ok_or_else(|| anyhow::anyhow!("編集対象が見つかりません"))?;
+            let id = item_id(&iid, &event_id).ok_or_else(|| anyhow::anyhow!(t!("編集対象が見つかりません", "The message to edit was not found")))?;
             let markdown = inner.settings.read().await.preferences.markdown;
             let content = if markdown {
                 RoomMessageEventContentWithoutRelation::text_markdown(&body)
@@ -389,20 +390,20 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
         }
         Command::Redact { room_id, item_id: iid, event_id } => {
             let tl = timeline(inner, &room_id).await?;
-            let id = item_id(&iid, &event_id).ok_or_else(|| anyhow::anyhow!("削除対象が見つかりません"))?;
+            let id = item_id(&iid, &event_id).ok_or_else(|| anyhow::anyhow!(t!("削除対象が見つかりません", "The message to delete was not found")))?;
             tl.redact(&id, None).await?;
             Ok(())
         }
         Command::ToggleReaction { room_id, item_id: iid, event_id, key } => {
             let tl = timeline(inner, &room_id).await?;
-            let id = item_id(&iid, &event_id).ok_or_else(|| anyhow::anyhow!("対象が見つかりません"))?;
+            let id = item_id(&iid, &event_id).ok_or_else(|| anyhow::anyhow!(t!("対象が見つかりません", "Target not found")))?;
             tl.toggle_reaction(&id, &key).await?;
             Ok(())
         }
         Command::PaginateBack { room_id } => {
             let (tl, flag) = {
                 let map = inner.timelines.lock().await;
-                let t = map.get(&room_id).ok_or_else(|| anyhow::anyhow!("ルームが開かれていません"))?;
+                let t = map.get(&room_id).ok_or_else(|| anyhow::anyhow!(t!("ルームが開かれていません", "No room is open")))?;
                 (t.timeline.clone(), t.reached_start.clone())
             };
             let reached = tl.paginate_backwards(30).await?;
@@ -436,14 +437,14 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
             Ok(())
         }
         Command::SaveMedia { media, dest } => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
-            let source = media_source(&media).ok_or_else(|| anyhow::anyhow!("不正なメディア"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
+            let source = media_source(&media).ok_or_else(|| anyhow::anyhow!(t!("不正なメディア", "Invalid media")))?;
             let bytes = client
                 .media()
                 .get_media_content(&MediaRequestParameters { source, format: MediaFormat::File }, true)
                 .await?;
             tokio::fs::write(&dest, bytes).await?;
-            inner.emit(CoreEvent::Info(format!("保存しました: {}", dest.display())));
+            inner.emit(CoreEvent::Info(tf!("保存しました: {}", "Saved: {}", dest.display())));
             Ok(())
         }
         Command::FetchMedia { media, thumbnail } => {
@@ -473,7 +474,7 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
             Ok(())
         }
         Command::Pin { room_id, event_id, pin } => {
-            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
+            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!(t!("ルームが見つかりません", "Room not found")))?;
             let eid: OwnedEventId = event_id.parse()?;
             if pin {
                 room.pin_event(&eid).await?;
@@ -483,7 +484,7 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
             load_room_details(inner, &room_id).await
         }
         Command::CreateRoom { name, topic, encrypted } => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             let mut req = create_room::v3::Request::new();
             req.name = Some(name);
             req.topic = topic;
@@ -496,8 +497,8 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
             Ok(())
         }
         Command::CreateDm { user_id } => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
-            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!("ユーザーIDの形式が正しくありません"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
+            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!(t!("ユーザーIDの形式が正しくありません", "Invalid user ID format")))?;
             let room = match client.get_dm_room(&uid) {
                 Some(r) => r,
                 None => client.create_dm(&uid).await?,
@@ -506,119 +507,119 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
             Ok(())
         }
         Command::JoinRoom(id_or_alias) => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
-            let id: OwnedRoomOrAliasId = id_or_alias.trim().parse().map_err(|_| anyhow::anyhow!("ルームIDまたはエイリアスの形式が正しくありません"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
+            let id: OwnedRoomOrAliasId = id_or_alias.trim().parse().map_err(|_| anyhow::anyhow!(t!("ルームIDまたはエイリアスの形式が正しくありません", "Invalid room ID or alias format")))?;
             let room = client.join_room_by_id_or_alias(&id, &[]).await?;
             inner.emit(CoreEvent::JoinedRoom(room.room_id().to_string()));
             Ok(())
         }
         Command::LeaveRoom(room_id) | Command::RejectInvite(room_id) => {
-            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
+            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!(t!("ルームが見つかりません", "Room not found")))?;
             room.leave().await?;
             Ok(())
         }
         Command::AcceptInvite(room_id) => {
-            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
+            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!(t!("ルームが見つかりません", "Room not found")))?;
             room.join().await?;
             inner.emit(CoreEvent::JoinedRoom(room_id));
             Ok(())
         }
         Command::LoadRoomDetails(room_id) => load_room_details(inner, &room_id).await,
         Command::Invite { room_id, user_id } => {
-            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
-            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!("ユーザーIDの形式が正しくありません"))?;
+            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!(t!("ルームが見つかりません", "Room not found")))?;
+            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!(t!("ユーザーIDの形式が正しくありません", "Invalid user ID format")))?;
             room.invite_user_by_id(&uid).await?;
-            inner.emit(CoreEvent::Info(format!("{user_id} を招待しました")));
+            inner.emit(CoreEvent::Info(tf!("{user_id} を招待しました", "Invited {user_id}")));
             load_room_details(inner, &room_id).await
         }
         Command::Kick { room_id, user_id, reason } => {
-            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
-            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!("ユーザーIDが不正です"))?;
+            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!(t!("ルームが見つかりません", "Room not found")))?;
+            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!(t!("ユーザーIDが不正です", "Invalid user ID")))?;
             room.kick_user(&uid, reason.as_deref()).await?;
             load_room_details(inner, &room_id).await
         }
         Command::Ban { room_id, user_id, reason } => {
-            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
-            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!("ユーザーIDが不正です"))?;
+            let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!(t!("ルームが見つかりません", "Room not found")))?;
+            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!(t!("ユーザーIDが不正です", "Invalid user ID")))?;
             room.ban_user(&uid, reason.as_deref()).await?;
             load_room_details(inner, &room_id).await
         }
         Command::SetDisplayName(name) => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             client.account().set_display_name(Some(&name)).await?;
             emit_profile(inner, &client).await;
             Ok(())
         }
         Command::SetAvatar(path) => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             let data = tokio::fs::read(&path).await?;
             let mime = mime_guess::from_path(&path).first_or_octet_stream();
             if mime.type_() != mime::IMAGE {
-                anyhow::bail!("画像ファイルを選択してください");
+                anyhow::bail!(t!("画像ファイルを選択してください", "Choose an image file"));
             }
             client.account().upload_avatar(&mime, data).await?;
             emit_profile(inner, &client).await;
             Ok(())
         }
         Command::LoadDevices => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             crypto::emit_devices(inner, &client).await
         }
         Command::RenameDevice { device_id, name } => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             client.rename_device(device_id.as_str().into(), &name).await?;
             crypto::emit_devices(inner, &client).await
         }
         Command::DeleteDevice { device_id, password } => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             crypto::delete_device(&client, &device_id, password).await?;
             crypto::emit_devices(inner, &client).await
         }
         Command::RequestSelfVerification => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             crypto::request_self_verification(inner.clone(), client).await
         }
         Command::AcceptVerification { user_id, flow_id } => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             crypto::accept_verification(inner.clone(), client, &user_id, &flow_id).await
         }
         Command::ConfirmSas { user_id, flow_id } => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             crypto::confirm_sas(inner, &client, &user_id, &flow_id, true).await
         }
         Command::MismatchSas { user_id, flow_id } => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             crypto::confirm_sas(inner, &client, &user_id, &flow_id, false).await
         }
         Command::CancelVerification { user_id, flow_id } => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             crypto::cancel_verification(&client, &user_id, &flow_id).await
         }
         Command::Recover { key } => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             // リカバリーキーは入力時に使うだけで保存しない
-            client.encryption().recovery().recover(key.trim()).await.map_err(|e| anyhow::anyhow!("リカバリーキーで復元できませんでした: {e}"))?;
+            client.encryption().recovery().recover(key.trim()).await.map_err(|e| anyhow::anyhow!(tf!("リカバリーキーで復元できませんでした: {e}", "Could not restore with the recovery key: {e}")))?;
             drop(key);
-            inner.emit(CoreEvent::Info("リカバリーキーで鍵を復元しました".into()));
+            inner.emit(CoreEvent::Info(t!("リカバリーキーで鍵を復元しました", "Keys restored with the recovery key").into()));
             crypto::emit_status(inner, &client).await;
             Ok(())
         }
         Command::EnableRecovery => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             let key = client.encryption().recovery().enable().await?;
             inner.emit(CoreEvent::RecoveryKey(RecoveryKeyDisplay(Arc::new(Zeroizing::new(key)))));
             crypto::emit_status(inner, &client).await;
             Ok(())
         }
         Command::ResetRecoveryKey => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             let key = client.encryption().recovery().reset_key().await?;
             inner.emit(CoreEvent::RecoveryKey(RecoveryKeyDisplay(Arc::new(Zeroizing::new(key)))));
             crypto::emit_status(inner, &client).await;
             Ok(())
         }
         Command::ResetIdentity { password } => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             crypto::reset_identity(inner, &client, password).await
         }
         Command::RefreshEncryptionStatus => {
@@ -628,15 +629,15 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
             Ok(())
         }
         Command::IgnoreUser(user_id) => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
-            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!("ユーザーIDが不正です"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
+            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!(t!("ユーザーIDが不正です", "Invalid user ID")))?;
             client.account().ignore_user(&uid).await?;
             emit_ignored(inner, &client).await;
             Ok(())
         }
         Command::UnignoreUser(user_id) => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
-            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!("ユーザーIDが不正です"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
+            let uid = parse_user(&user_id).ok_or_else(|| anyhow::anyhow!(t!("ユーザーIDが不正です", "Invalid user ID")))?;
             client.account().unignore_user(&uid).await?;
             emit_ignored(inner, &client).await;
             Ok(())
@@ -667,7 +668,7 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
             Ok(())
         }
         Command::ClearCache => {
-            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!("未ログイン"))?;
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             close_all_timelines(inner).await;
             if let Some(cache) = client.event_cache() {
                 cache.clear_all_rooms().await?;
@@ -677,7 +678,7 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
             {
                 tracing::warn!("media cache clean failed: {e}");
             }
-            inner.emit(CoreEvent::Info("キャッシュを消去しました".into()));
+            inner.emit(CoreEvent::Info(t!("キャッシュを消去しました", "Cache cleared").into()));
             Ok(())
         }
         Command::SetFocusedRoom(room) => {
@@ -710,8 +711,7 @@ async fn start_session(inner: &Arc<Inner>, client: Client, account_key: String, 
     let sync = match SyncService::builder(client.clone()).build().await {
         Ok(s) => Arc::new(s),
         Err(e) => {
-            inner.emit(CoreEvent::LoginFailed(format!(
-                "同期サービスを開始できません（ホームサーバーが Simplified Sliding Sync に対応している必要があります）: {e}"
+            inner.emit(CoreEvent::LoginFailed(tf!("同期サービスを開始できません（ホームサーバーが Simplified Sliding Sync に対応している必要があります）: {e}", "Cannot start the sync service (the homeserver must support Simplified Sliding Sync): {e}"
             )));
             return;
         }
@@ -733,7 +733,7 @@ async fn start_session(inner: &Arc<Inner>, client: Client, account_key: String, 
                         }
                     }
                     matrix_sdk::SessionChange::UnknownToken(_) => {
-                        inner2.error("セッションが無効になりました。再度ログインしてください。");
+                        inner2.error(t!("セッションが無効になりました。再度ログインしてください。", "Your session is no longer valid. Please sign in again."));
                         let _ = crate::secrets::AccountSecrets::new(inner2.secrets.as_ref(), key.clone()).clear();
                         inner2.emit(CoreEvent::LoggedOut);
                         break;
@@ -770,7 +770,7 @@ async fn start_session(inner: &Arc<Inner>, client: Client, account_key: String, 
         let client2 = client.clone();
         tasks.push(tokio::spawn(async move {
             if let Err(e) = run_room_list(inner2.clone(), client2, rls).await {
-                inner2.error(format!("ルーム一覧の取得に失敗: {e}"));
+                inner2.error(tf!("ルーム一覧の取得に失敗: {e}", "Failed to load the room list: {e}"));
             }
         }));
     }
@@ -802,7 +802,7 @@ async fn start_session(inner: &Arc<Inner>, client: Client, account_key: String, 
     if new_identity {
         match client.encryption().recovery().enable().await {
             Ok(key) => inner.emit(CoreEvent::RecoveryKey(RecoveryKeyDisplay(Arc::new(Zeroizing::new(key))))),
-            Err(e) => inner.error(format!("鍵バックアップを有効化できませんでした: {e}")),
+            Err(e) => inner.error(tf!("鍵バックアップを有効化できませんでした: {e}", "Could not enable key backup: {e}")),
         }
     }
     emit_profile(inner, &client).await;
@@ -846,7 +846,7 @@ async fn timeline(inner: &Arc<Inner>, room_id: &str) -> anyhow::Result<Arc<Timel
         .await
         .get(room_id)
         .map(|t| t.timeline.clone())
-        .ok_or_else(|| anyhow::anyhow!("タイムラインを開けません"))
+        .ok_or_else(|| anyhow::anyhow!(t!("タイムラインを開けません", "Cannot open the timeline")))
 }
 
 async fn close_timeline(inner: &Arc<Inner>, room_id: &str) {
@@ -872,7 +872,7 @@ async fn open_timeline(inner: &Arc<Inner>, room_id: RoomId) -> anyhow::Result<()
     if inner.timelines.lock().await.contains_key(&room_id) {
         return Ok(());
     }
-    let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
+    let room = room_by_id(inner, &room_id).await.ok_or_else(|| anyhow::anyhow!(t!("ルームが見つかりません", "Room not found")))?;
     let tl = Arc::new(room.timeline().await?);
     let own = room.own_user_id().to_string();
     let reached_start = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -1025,7 +1025,7 @@ pub(crate) async fn summarize(room: &Room) -> RoomSummary {
         }
         LatestEventValue::Local { timestamp, content, .. } => (content_summary(&content), None, u64::from(timestamp.0), None),
         LatestEventValue::RemoteInvite { timestamp, inviter, .. } => {
-            (Some("招待されています".into()), None, u64::from(timestamp.0), inviter.map(|u| u.to_string()))
+            (Some(t!("招待されています", "You are invited").into()), None, u64::from(timestamp.0), inviter.map(|u| u.to_string()))
         }
         LatestEventValue::None => (None, None, room.recency_stamp().map(|r| u64::from(r)).unwrap_or(0), None),
     };
@@ -1110,7 +1110,7 @@ fn attach_parents(mut summaries: Vec<RoomSummary>, spaces: &[SpaceSummary]) -> V
 }
 
 async fn load_room_details(inner: &Arc<Inner>, room_id: &str) -> anyhow::Result<()> {
-    let room = room_by_id(inner, room_id).await.ok_or_else(|| anyhow::anyhow!("ルームが見つかりません"))?;
+    let room = room_by_id(inner, room_id).await.ok_or_else(|| anyhow::anyhow!(t!("ルームが見つかりません", "Room not found")))?;
     let _ = room.sync_members().await;
     let members = room.members(RoomMemberships::JOIN | RoomMemberships::INVITE).await?;
     let mut list: Vec<MemberInfo> = members

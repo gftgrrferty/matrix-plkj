@@ -5,6 +5,7 @@
 //! - プッシュトゥトーク/プッシュトゥミュートも「登録した1キー」の押下/解放イベントだけを見る。
 //!   キー入力の記録・保存・送信はしない。全キー入力の監視（キーロガー的なフック）は行わない。
 
+use plkj_i18n::{t};
 use std::{collections::BTreeMap, str::FromStr};
 
 use global_hotkey::{
@@ -57,14 +58,14 @@ impl HotkeyAction {
 
     pub fn label_ja(self) -> &'static str {
         match self {
-            HotkeyAction::ToggleMute => "マイクミュート切り替え",
-            HotkeyAction::ToggleDeafen => "スピーカーミュート（deafen）切り替え",
-            HotkeyAction::PushToTalk => "プッシュトゥトーク",
-            HotkeyAction::PushToMute => "プッシュトゥミュート",
-            HotkeyAction::ToggleCamera => "カメラ切り替え",
-            HotkeyAction::ToggleScreenShare => "画面共有切り替え",
-            HotkeyAction::JoinLeaveCall => "通話参加／退出",
-            HotkeyAction::ToggleWindow => "ウィンドウ表示／非表示",
+            HotkeyAction::ToggleMute => t!("マイクミュート切り替え", "Toggle microphone mute"),
+            HotkeyAction::ToggleDeafen => t!("スピーカーミュート（deafen）切り替え", "Toggle speaker mute (deafen)"),
+            HotkeyAction::PushToTalk => t!("プッシュトゥトーク", "Push to talk"),
+            HotkeyAction::PushToMute => t!("プッシュトゥミュート", "Push to mute"),
+            HotkeyAction::ToggleCamera => t!("カメラ切り替え", "Toggle camera"),
+            HotkeyAction::ToggleScreenShare => t!("画面共有切り替え", "Toggle screen sharing"),
+            HotkeyAction::JoinLeaveCall => t!("通話参加／退出", "Join / leave call"),
+            HotkeyAction::ToggleWindow => t!("ウィンドウ表示／非表示", "Show / hide window"),
         }
     }
 
@@ -89,13 +90,13 @@ impl HotkeyAction {
 
 #[derive(Debug, thiserror::Error)]
 pub enum HotkeyError {
-    #[error("キーの組み合わせを解釈できません: {0}")]
+    #[error("{}", plkj_i18n::tf!("キーの組み合わせを解釈できません: {0}", "Cannot parse the key combination: {0}", .0))]
     Parse(String),
-    #[error("{0} と {1} が同じキーに割り当てられています")]
+    #[error("{}", plkj_i18n::tf!("{0} と {1} が同じキーに割り当てられています", "{0} and {1} are assigned to the same keys", .0, .1))]
     Conflict(&'static str, &'static str),
-    #[error("OS にホットキーを登録できません（他のアプリが使用中の可能性があります）: {0}")]
+    #[error("{}", plkj_i18n::tf!("OS にホットキーを登録できません（他のアプリが使用中の可能性があります）: {0}", "Cannot register the hotkey with the OS (another app may be using it): {0}", .0))]
     Register(String),
-    #[error("このプラットフォームではグローバルキーバインドを利用できません: {0}")]
+    #[error("{}", plkj_i18n::tf!("このプラットフォームではグローバルキーバインドを利用できません: {0}", "Global key bindings are not available on this platform: {0}", .0))]
     Unsupported(String),
 }
 

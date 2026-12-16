@@ -2,6 +2,7 @@
 //! どちらも I420 に変換して LiveKit の `NativeVideoSource` に流す。
 //! 受信映像は BGRA（GPUI の画像形式）に変換する。
 
+use plkj_i18n::{t, tf};
 use std::{
     sync::{
         Arc,
@@ -140,7 +141,7 @@ pub fn list_screen_sources() -> Vec<ScreenSource> {
         for (i, s) in cap.get_source_list().into_iter().enumerate() {
             let title = s.title();
             let title = if title.is_empty() {
-                if is_window { format!("ウィンドウ {}", i + 1) } else { format!("画面 {}", i + 1) }
+                if is_window { tf!("ウィンドウ {}", "Window {}", i + 1) } else { tf!("画面 {}", "Screen {}", i + 1) }
             } else {
                 title
             };
@@ -166,7 +167,7 @@ pub fn start_screen_capture(
             let mut opts = DesktopCapturerOptions::new(source_type(is_window));
             opts.set_include_cursor(true);
             let Some(mut cap) = DesktopCapturer::new(opts) else {
-                on_end(Some("画面の取り込みを開始できません（画面収録の権限を確認してください）".into()));
+                on_end(Some(t!("画面の取り込みを開始できません（画面収録の権限を確認してください）", "Cannot start screen capture (check the screen recording permission)").into()));
                 return;
             };
             let selected = source.and_then(|s| cap.get_source_list().into_iter().find(|c| c.id() == s.id));
@@ -198,7 +199,7 @@ pub fn start_screen_capture(
                 let t = Instant::now();
                 cap.capture_frame();
                 if failed.load(Ordering::SeqCst) {
-                    on_end(Some("画面共有が終了しました（共有元が閉じられたか、権限が取り消されました）".into()));
+                    on_end(Some(t!("画面共有が終了しました（共有元が閉じられたか、権限が取り消されました）", "Screen sharing ended (the source was closed or permission was revoked)").into()));
                     return;
                 }
                 if let Some(rest) = interval.checked_sub(t.elapsed()) {
@@ -251,12 +252,12 @@ pub fn start_camera_capture(
             let mut cam = match Camera::new(CameraIndex::Index(index), requested) {
                 Ok(c) => c,
                 Err(e) => {
-                    on_end(Some(format!("カメラを開けません: {e}")));
+                    on_end(Some(tf!("カメラを開けません: {e}", "Cannot open the camera: {e}")));
                     return;
                 }
             };
             if let Err(e) = cam.open_stream() {
-                on_end(Some(format!("カメラを開始できません: {e}")));
+                on_end(Some(tf!("カメラを開始できません: {e}", "Cannot start the camera: {e}")));
                 return;
             }
             let mut converter = FrameConverter::default();
@@ -269,7 +270,7 @@ pub fn start_camera_capture(
                         errors += 1;
                         if errors > 30 {
                             let _ = cam.stop_stream();
-                            on_end(Some(format!("カメラから映像を取得できません: {e}")));
+                            on_end(Some(tf!("カメラから映像を取得できません: {e}", "Cannot get video from the camera: {e}")));
                             return;
                         }
                         std::thread::sleep(Duration::from_millis(30));

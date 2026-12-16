@@ -1,5 +1,6 @@
 //! モーダル・ポップアップメニュー・トースト。
 
+use plkj_i18n::{t, tf};
 use gpui::{AnyElement, ClipboardItem, Context, FontWeight, ImageSource, IntoElement, MouseButton, ObjectFit, SharedString, Window, Anchor, anchored, deferred, div, img, point, prelude::*, px};
 use plkj_call::{CallCommand, REACTIONS};
 use plkj_core::{Command, model::*, settings::RoomNotifyMode};
@@ -40,9 +41,9 @@ impl AppView {
         // 誤って閉じると困るものは背景クリックで閉じない
         let backdrop_closes = !matches!(m, Modal::RecoveryKey(_) | Modal::Verification | Modal::IncomingCall { .. } | Modal::VerifyThisDevice);
         let content: AnyElement = match m {
-            Modal::CreateRoom { encrypted } => modal_frame("新しい部屋を作成", px(460.), &t)
-                .child(field(Some("名前"), self.inputs.modal_a.clone(), &t))
-                .child(field(Some("トピック"), self.inputs.modal_b.clone(), &t))
+            Modal::CreateRoom { encrypted } => modal_frame(t!("新しい部屋を作成", "Create a new room"), px(460.), &t)
+                .child(field(Some(t!("名前", "Name")), self.inputs.modal_a.clone(), &t))
+                .child(field(Some(t!("トピック", "Topic")), self.inputs.modal_b.clone(), &t))
                 .child(
                     div()
                         .flex()
@@ -52,38 +53,38 @@ impl AppView {
                             div()
                                 .flex()
                                 .flex_col()
-                                .child(div().child("エンドツーエンド暗号化"))
-                                .child(text_block("あとから無効にはできません", &t)),
+                                .child(div().child(t!("エンドツーエンド暗号化", "End-to-end encryption")))
+                                .child(text_block(t!("あとから無効にはできません", "This cannot be turned off later"), &t)),
                         )
                         .child(toggle("create-enc", encrypted, &t).on_click(cx.listener(move |this, _, _, cx| {
                             this.modal = Some(Modal::CreateRoom { encrypted: !encrypted });
                             cx.notify();
                         }))),
                 )
-                .child(self.ok_cancel("作成", ButtonKind::Primary, &t, cx))
+                .child(self.ok_cancel(t!("作成", "Create"), ButtonKind::Primary, &t, cx))
                 .into_any_element(),
-            Modal::JoinRoom => modal_frame("部屋に参加", px(460.), &t)
-                .child(field(Some("部屋のアドレス"), self.inputs.modal_a.clone(), &t))
-                .child(self.ok_cancel("参加", ButtonKind::Primary, &t, cx))
+            Modal::JoinRoom => modal_frame(t!("部屋に参加", "Join a room"), px(460.), &t)
+                .child(field(Some(t!("部屋のアドレス", "Room address")), self.inputs.modal_a.clone(), &t))
+                .child(self.ok_cancel(t!("参加", "Join"), ButtonKind::Primary, &t, cx))
                 .into_any_element(),
-            Modal::StartDm => modal_frame("ダイレクトメッセージを開始", px(480.), &t)
+            Modal::StartDm => modal_frame(t!("ダイレクトメッセージを開始", "Start a direct message"), px(480.), &t)
                 .child(field(None, self.inputs.modal_a.clone(), &t))
                 .child(self.user_result_list(None, &t, cx))
-                .child(self.ok_cancel("開始", ButtonKind::Primary, &t, cx))
+                .child(self.ok_cancel(t!("開始", "Start"), ButtonKind::Primary, &t, cx))
                 .into_any_element(),
-            Modal::Invite(room_id) => modal_frame("この部屋に招待", px(480.), &t)
+            Modal::Invite(room_id) => modal_frame(t!("この部屋に招待", "Invite to this room"), px(480.), &t)
                 .child(field(None, self.inputs.modal_a.clone(), &t))
                 .child(self.user_result_list(Some(room_id), &t, cx))
-                .child(self.ok_cancel("招待", ButtonKind::Primary, &t, cx))
+                .child(self.ok_cancel(t!("招待", "Invite"), ButtonKind::Primary, &t, cx))
                 .into_any_element(),
             Modal::ConfirmLeave(room_id) => {
                 let name = self.rooms.iter().find(|r| r.room_id == room_id).map(|r| r.name.clone()).unwrap_or_default();
-                modal_frame("部屋から退出", px(440.), &t)
-                    .child(text_block(format!("「{name}」から退出しますか？ 招待制の部屋には再度招待されるまで戻れません。"), &t))
-                    .child(self.ok_cancel("退出", ButtonKind::Danger, &t, cx))
+                modal_frame(t!("部屋から退出", "Leave room"), px(440.), &t)
+                    .child(text_block(tf!("「{name}」から退出しますか？ 招待制の部屋には再度招待されるまで戻れません。", "Leave \"{name}\"? You cannot return to an invite-only room until you are invited again."), &t))
+                    .child(self.ok_cancel(t!("退出", "Leave"), ButtonKind::Danger, &t, cx))
                     .into_any_element()
             }
-            Modal::ConfirmLogout { risky } => modal_frame("ログアウト", px(480.), &t)
+            Modal::ConfirmLogout { risky } => modal_frame(t!("ログアウト", "Sign out"), px(480.), &t)
                 .when(risky, |d| {
                     d.child(
                         div()
@@ -94,43 +95,43 @@ impl AppView {
                             .bg(t.danger.opacity(0.12))
                             .child(icon(Icon::Alert, px(22.), t.danger))
                             .child(div().flex_1().text_sm().child(
-                                "リカバリーが設定されておらず、これがサインイン中の最後のデバイスです。このままログアウトすると、暗号化されたメッセージを二度と読めなくなります。",
+                                t!("リカバリーが設定されておらず、これがサインイン中の最後のデバイスです。このままログアウトすると、暗号化されたメッセージを二度と読めなくなります。", "Recovery is not set up and this is your last signed-in device. If you sign out now, you will never be able to read your encrypted messages again."),
                             )),
                     )
-                    .child(button("logout-setup-recovery", "先にリカバリーを設定する", ButtonKind::Primary, &t).on_click(cx.listener(|this, _, _, cx| {
+                    .child(button("logout-setup-recovery", t!("先にリカバリーを設定する", "Set up recovery first"), ButtonKind::Primary, &t).on_click(cx.listener(|this, _, _, cx| {
                         this.modal = None;
                         this.open_settings(SettingsTab::Encryption, cx);
                     })))
                 })
-                .when(!risky, |d| d.child(text_block("このデバイスからログアウトしますか？ ローカルのデータは削除されます。", &t)))
-                .child(self.ok_cancel(if risky { "それでもログアウト" } else { "ログアウト" }, ButtonKind::Danger, &t, cx))
+                .when(!risky, |d| d.child(text_block(t!("このデバイスからログアウトしますか？ ローカルのデータは削除されます。", "Sign out of this device? Local data will be deleted."), &t)))
+                .child(self.ok_cancel(if risky { t!("それでもログアウト", "Sign out anyway") } else { t!("ログアウト", "Sign out") }, ButtonKind::Danger, &t, cx))
                 .into_any_element(),
-            Modal::KickBan { room_id: _, user_id, ban } => modal_frame(if ban { "BAN する" } else { "キックする" }, px(440.), &t)
+            Modal::KickBan { room_id: _, user_id, ban } => modal_frame(if ban { t!("BAN する", "Ban") } else { t!("キックする", "Kick") }, px(440.), &t)
                 .child(text_block(
-                    if ban { format!("{user_id} をこの部屋から BAN します。BAN を解除するまで戻れません。") } else { format!("{user_id} をこの部屋から外します。") },
+                    if ban { tf!("{user_id} をこの部屋から BAN します。BAN を解除するまで戻れません。", "Ban {user_id} from this room. They cannot return until the ban is lifted.") } else { tf!("{user_id} をこの部屋から外します。", "Remove {user_id} from this room.") },
                     &t,
                 ))
-                .child(field(Some("理由"), self.inputs.modal_a.clone(), &t))
-                .child(self.ok_cancel(if ban { "BAN" } else { "キック" }, ButtonKind::Danger, &t, cx))
+                .child(field(Some(t!("理由", "Reason")), self.inputs.modal_a.clone(), &t))
+                .child(self.ok_cancel(if ban { "BAN" } else { t!("キック", "Kick") }, ButtonKind::Danger, &t, cx))
                 .into_any_element(),
-            Modal::DeleteDevice(device_id) => modal_frame("デバイスをサインアウト", px(440.), &t)
-                .child(text_block(format!("デバイス {device_id} をサインアウトさせます。確認のためパスワードを入力してください。"), &t))
-                .child(field(Some("パスワード"), self.inputs.password.clone(), &t))
-                .child(self.ok_cancel("サインアウト", ButtonKind::Danger, &t, cx))
+            Modal::DeleteDevice(device_id) => modal_frame(t!("デバイスをサインアウト", "Sign out device"), px(440.), &t)
+                .child(text_block(tf!("デバイス {device_id} をサインアウトさせます。確認のためパスワードを入力してください。", "Sign out device {device_id}. Enter your password to confirm."), &t))
+                .child(field(Some(t!("パスワード", "Password")), self.inputs.password.clone(), &t))
+                .child(self.ok_cancel(t!("サインアウト", "Sign out"), ButtonKind::Danger, &t, cx))
                 .into_any_element(),
-            Modal::ResetIdentity => modal_frame("アイデンティティーのリセット", px(480.), &t)
+            Modal::ResetIdentity => modal_frame(t!("アイデンティティーのリセット", "Reset identity"), px(480.), &t)
                 .child(
                     div().flex().gap_3().p_3().rounded_lg().bg(t.danger.opacity(0.12)).child(icon(Icon::Alert, px(22.), t.danger)).child(div().flex_1().text_sm().child(
-                        "認証済みのデバイスや相手との信頼関係が消え、新しいリカバリーキーが作られます。過去の暗号化メッセージは読めなくなる場合があります。",
+                        t!("認証済みのデバイスや相手との信頼関係が消え、新しいリカバリーキーが作られます。過去の暗号化メッセージは読めなくなる場合があります。", "Trust with your verified devices and contacts will be lost and a new recovery key will be created. You may lose access to past encrypted messages."),
                     )),
                 )
-                .child(field(Some("パスワード"), self.inputs.password.clone(), &t))
-                .child(self.ok_cancel("リセット", ButtonKind::Danger, &t, cx))
+                .child(field(Some(t!("パスワード", "Password")), self.inputs.password.clone(), &t))
+                .child(self.ok_cancel(t!("リセット", "Reset"), ButtonKind::Danger, &t, cx))
                 .into_any_element(),
             Modal::RecoveryKey(k) => {
                 let key = k.0.clone();
-                modal_frame("リカバリーキー", px(520.), &t)
-                    .child(text_block("このキーは今だけ表示されます。plkj は保存しません。パスワードマネージャーや紙など、安全な場所に控えてください。", &t))
+                modal_frame(t!("リカバリーキー", "Recovery key"), px(520.), &t)
+                    .child(text_block(t!("このキーは今だけ表示されます。plkj は保存しません。パスワードマネージャーや紙など、安全な場所に控えてください。", "This key is shown only now. plkj does not save it. Keep it somewhere safe, such as a password manager or on paper."), &t))
                     .child(
                         div()
                             .p_4()
@@ -143,11 +144,11 @@ impl AppView {
                     )
                     .child(
                         buttons_row()
-                            .child(button("rk-copy", "コピー", ButtonKind::Secondary, &t).on_click(cx.listener(move |this, _, _, cx| {
+                            .child(button("rk-copy", t!("コピー", "Copy"), ButtonKind::Secondary, &t).on_click(cx.listener(move |this, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(key.as_str().to_string()));
-                                this.toast("コピーしました。貼り付けたらクリップボードを消してください", false, cx);
+                                this.toast(t!("コピーしました。貼り付けたらクリップボードを消してください", "Copied. Clear your clipboard after pasting it"), false, cx);
                             })))
-                            .child(button("rk-done", "控えました", ButtonKind::Primary, &t).on_click(cx.listener(|this, _, window, cx| {
+                            .child(button("rk-done", t!("控えました", "I saved it"), ButtonKind::Primary, &t).on_click(cx.listener(|this, _, window, cx| {
                                 this.modal = None;
                                 this.core.send(Command::RefreshEncryptionStatus);
                                 this.focus_handle.focus(window, cx);
@@ -156,34 +157,34 @@ impl AppView {
                     )
                     .into_any_element()
             }
-            Modal::Recover => modal_frame("リカバリーキーで復元", px(480.), &t)
-                .child(text_block("リカバリーキー（またはセキュリティーフレーズ）を入力すると、このデバイスが認証され、過去のメッセージの鍵を復元します。入力したキーは保存しません。", &t))
+            Modal::Recover => modal_frame(t!("リカバリーキーで復元", "Restore with recovery key"), px(480.), &t)
+                .child(text_block(t!("リカバリーキー（またはセキュリティーフレーズ）を入力すると、このデバイスが認証され、過去のメッセージの鍵を復元します。入力したキーは保存しません。", "Enter your recovery key (or security phrase) to verify this device and restore keys for past messages. The key is not saved."), &t))
                 .child(field(None, self.inputs.recovery.clone(), &t))
                 .child(
                     buttons_row()
-                        .child(button("rec-cancel", "キャンセル", ButtonKind::Secondary, &t).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))))
-                        .child(button("rec-ok", "復元", ButtonKind::Primary, &t).on_click(cx.listener(|this, _, window, cx| this.submit_recovery(window, cx)))),
+                        .child(button("rec-cancel", t!("キャンセル", "Cancel"), ButtonKind::Secondary, &t).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))))
+                        .child(button("rec-ok", t!("復元", "Restore"), ButtonKind::Primary, &t).on_click(cx.listener(|this, _, window, cx| this.submit_recovery(window, cx)))),
                 )
                 .into_any_element(),
             Modal::Verification => self.render_verification(&t, cx),
-            Modal::VerifyThisDevice => modal_frame("このデバイスを認証", px(500.), &t)
-                .child(text_block("暗号化されたメッセージを読むには、このデバイスを認証してください。", &t))
+            Modal::VerifyThisDevice => modal_frame(t!("このデバイスを認証", "Verify this device"), px(500.), &t)
+                .child(text_block(t!("暗号化されたメッセージを読むには、このデバイスを認証してください。", "Verify this device to read encrypted messages."), &t))
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .gap_2()
-                        .child(big_choice("vtd-other", Icon::Smartphone, "別のデバイスで認証", "ログイン済みの別のデバイスで絵文字を照合します", &t).on_click(cx.listener(|this, _, _, cx| {
+                        .child(big_choice("vtd-other", Icon::Smartphone, t!("別のデバイスで認証", "Verify with another device"), t!("ログイン済みの別のデバイスで絵文字を照合します", "Compare emoji on another signed-in device"), &t).on_click(cx.listener(|this, _, _, cx| {
                             this.verification = None;
                             this.modal = Some(Modal::Verification);
                             this.core.send(Command::RequestSelfVerification);
                             cx.notify();
                         })))
-                        .child(big_choice("vtd-key", Icon::Key, "リカバリーキーを使う", "リカバリーキーまたはセキュリティーフレーズを入力します", &t).on_click(cx.listener(|this, _, window, cx| {
+                        .child(big_choice("vtd-key", Icon::Key, t!("リカバリーキーを使う", "Use recovery key"), t!("リカバリーキーまたはセキュリティーフレーズを入力します", "Enter your recovery key or security phrase"), &t).on_click(cx.listener(|this, _, window, cx| {
                             this.open_modal(Modal::Recover, window, cx);
                         }))),
                 )
-                .child(buttons_row().child(button("vtd-later", "あとで", ButtonKind::Ghost, &t).on_click(cx.listener(|this, _, window, cx| {
+                .child(buttons_row().child(button("vtd-later", t!("あとで", "Later"), ButtonKind::Ghost, &t).on_click(cx.listener(|this, _, window, cx| {
                     this.modal = None;
                     this.focus_handle.focus(window, cx);
                     cx.notify();
@@ -193,12 +194,12 @@ impl AppView {
                 let mut list = div().id("screen-list").flex().flex_col().gap_1().max_h(px(360.)).overflow_y_scroll();
                 let sources = self.call_ui.screen_sources.clone();
                 if sources.is_empty() {
-                    list = list.child(text_block("一覧を取得しています… Linux の Wayland では「共有を開始」を押すとシステムの選択画面が開きます。", &t));
+                    list = list.child(text_block(t!("一覧を取得しています… Linux の Wayland では「共有を開始」を押すとシステムの選択画面が開きます。", "Getting the list… On Linux Wayland, pressing \"Start sharing\" opens the system picker."), &t));
                 }
                 for s in sources {
                     let src = s.clone();
                     list = list.child(
-                        menu_item(SharedString::from(format!("src-{}", s.id)), Some(if s.is_window { Icon::Image } else { Icon::Monitor }), if s.title.is_empty() { format!("画面 {}", s.id) } else { s.title.clone() }, false, &t)
+                        menu_item(SharedString::from(format!("src-{}", s.id)), Some(if s.is_window { Icon::Image } else { Icon::Monitor }), if s.title.is_empty() { tf!("画面 {}", "Screen {}", s.id) } else { s.title.clone() }, false, &t)
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.call_cmd(CallCommand::SetScreenShare { on: true, source: Some(src.clone()) });
                                 this.modal = None;
@@ -207,13 +208,13 @@ impl AppView {
                             })),
                     );
                 }
-                modal_frame("共有する画面を選択", px(520.), &t)
+                modal_frame(t!("共有する画面を選択", "Choose a screen to share"), px(520.), &t)
                     .child(list)
                     .child(
                         buttons_row()
-                            .child(button("sp-refresh", "再読み込み", ButtonKind::Ghost, &t).on_click(cx.listener(|this, _, _, _| this.call_cmd(CallCommand::ListScreenSources))))
-                            .child(button("sp-cancel", "キャンセル", ButtonKind::Secondary, &t).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))))
-                            .child(button("sp-default", "共有を開始", ButtonKind::Primary, &t).on_click(cx.listener(|this, _, window, cx| {
+                            .child(button("sp-refresh", t!("再読み込み", "Reload"), ButtonKind::Ghost, &t).on_click(cx.listener(|this, _, _, _| this.call_cmd(CallCommand::ListScreenSources))))
+                            .child(button("sp-cancel", t!("キャンセル", "Cancel"), ButtonKind::Secondary, &t).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))))
+                            .child(button("sp-default", t!("共有を開始", "Start sharing"), ButtonKind::Primary, &t).on_click(cx.listener(|this, _, window, cx| {
                                 this.call_cmd(CallCommand::SetScreenShare { on: true, source: None });
                                 this.modal = None;
                                 this.focus_handle.focus(window, cx);
@@ -249,15 +250,15 @@ impl AppView {
                             .child(e),
                     );
                 }
-                modal_frame("リアクション", px(420.), &t).child(field(None, self.inputs.modal_a.clone(), &t)).child(grid).into_any_element()
+                modal_frame(t!("リアクション", "Reactions"), px(420.), &t).child(field(None, self.inputs.modal_a.clone(), &t)).child(grid).into_any_element()
             }
             Modal::ImageView { media, name } => {
                 let state = self.media.get(&crate::media::key(&media, None)).cloned();
                 let image: AnyElement = match state {
                     Some(MediaState::Ready(r)) => img(ImageSource::Render(r)).max_w(px(1100.)).max_h(px(700.)).object_fit(ObjectFit::Contain).into_any_element(),
                     Some(MediaState::Animated(a)) => img(ImageSource::Image(a)).max_w(px(1100.)).max_h(px(700.)).object_fit(ObjectFit::Contain).into_any_element(),
-                    Some(MediaState::Failed) => text_block("画像を読み込めませんでした", &t).into_any_element(),
-                    _ => text_block("読み込み中…", &t).into_any_element(),
+                    Some(MediaState::Failed) => text_block(t!("画像を読み込めませんでした", "Could not load the image"), &t).into_any_element(),
+                    _ => text_block(t!("読み込み中…", "Loading…"), &t).into_any_element(),
                 };
                 let (m2, n2) = (media.clone(), name.clone());
                 div()
@@ -272,20 +273,20 @@ impl AppView {
                             .gap_2()
                             .text_color(gpui::white())
                             .child(div().text_sm().max_w(px(600.)).truncate().child(name.clone()))
-                            .child(crate::widgets::icon_button_colored("iv-save", Icon::Download, "保存", &t, gpui::white().into()).on_click(cx.listener(move |this, _, _, cx| this.save_media(m2.clone(), n2.clone(), cx))))
-                            .child(crate::widgets::icon_button_colored("iv-close", Icon::Close, "閉じる", &t, gpui::white().into()).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))),
+                            .child(crate::widgets::icon_button_colored("iv-save", Icon::Download, t!("保存", "Save"), &t, gpui::white().into()).on_click(cx.listener(move |this, _, _, cx| this.save_media(m2.clone(), n2.clone(), cx))))
+                            .child(crate::widgets::icon_button_colored("iv-close", Icon::Close, t!("閉じる", "Close"), &t, gpui::white().into()).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))),
                     )
                     .child(div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(image))
                     .into_any_element()
             }
-            Modal::ConfirmRedact { .. } => modal_frame("メッセージを削除", px(420.), &t)
-                .child(text_block("このメッセージを削除しますか？ 全員の画面から消えます。", &t))
-                .child(self.ok_cancel("削除", ButtonKind::Danger, &t, cx))
+            Modal::ConfirmRedact { .. } => modal_frame(t!("メッセージを削除", "Delete message"), px(420.), &t)
+                .child(text_block(t!("このメッセージを削除しますか？ 全員の画面から消えます。", "Delete this message? It will be removed for everyone."), &t))
+                .child(self.ok_cancel(t!("削除", "Delete"), ButtonKind::Danger, &t, cx))
                 .into_any_element(),
             Modal::IncomingCall { room_id, sender, video } => {
                 let room_name = self.rooms.iter().find(|r| r.room_id == room_id.as_str()).map(|r| r.name.clone()).unwrap_or_default();
                 let rid = room_id.to_string();
-                modal_frame("着信", px(380.), &t)
+                modal_frame(t!("着信", "Incoming call"), px(380.), &t)
                     .child(
                         div()
                             .flex()
@@ -295,7 +296,7 @@ impl AppView {
                             .py_2()
                             .child(avatar(&room_name, None, px(72.)))
                             .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(room_name.clone()))
-                            .child(text_block(format!("{sender} から{}通話", if video { "ビデオ" } else { "音声" }), &t)),
+                            .child(text_block(tf!("{sender} から{}通話", "{} call from {sender}", if video { t!("ビデオ", "Video") } else { t!("音声", "Voice") }), &t)),
                     )
                     .child(
                         div()
@@ -303,13 +304,13 @@ impl AppView {
                             .justify_center()
                             .gap_6()
                             .child(
-                                round_action("call-decline", Icon::PhoneOff, "拒否", t.danger).on_click(cx.listener(|this, _, window, cx| {
+                                round_action("call-decline", Icon::PhoneOff, t!("拒否", "Decline"), t.danger).on_click(cx.listener(|this, _, window, cx| {
                                     this.modal = None;
                                     this.focus_handle.focus(window, cx);
                                     cx.notify();
                                 })),
                             )
-                            .child(round_action("call-accept", if video { Icon::Video } else { Icon::Phone }, "応答", t.success).on_click(cx.listener(move |this, _, window, cx| {
+                            .child(round_action("call-accept", if video { Icon::Video } else { Icon::Phone }, t!("応答", "Answer"), t.success).on_click(cx.listener(move |this, _, window, cx| {
                                 this.modal = None;
                                 let r = rid.clone();
                                 this.select_room(r.clone(), window, cx);
@@ -335,7 +336,7 @@ impl AppView {
 
     fn ok_cancel(&self, ok: &'static str, kind: ButtonKind, t: &Theme, cx: &mut Context<Self>) -> gpui::Div {
         buttons_row()
-            .child(button("modal-cancel", "キャンセル", ButtonKind::Secondary, t).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))))
+            .child(button("modal-cancel", t!("キャンセル", "Cancel"), ButtonKind::Secondary, t).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx))))
             .child(button("modal-ok", ok, kind, t).on_click(cx.listener(|this, _, window, cx| this.submit_modal(window, cx))))
     }
 
@@ -343,7 +344,7 @@ impl AppView {
         let mut list = div().id("user-results").flex().flex_col().max_h(px(280.)).overflow_y_scroll();
         if self.user_results.is_empty() {
             let typed = self.inputs.modal_a.read(cx).text().trim().len();
-            list = list.child(text_block(if typed >= 2 { "見つかりません。@user:example.com の形式で入力すると直接指定できます。" } else { "2文字以上入力すると検索します" }, t));
+            list = list.child(text_block(if typed >= 2 { t!("見つかりません。@user:example.com の形式で入力すると直接指定できます。", "Not found. Enter @user:example.com to specify a user directly.") } else { t!("2文字以上入力すると検索します", "Type at least 2 characters to search") }, t));
         }
         for u in self.user_results.clone() {
             let name = u.display_name.clone().unwrap_or_else(|| u.user_id.clone());
@@ -382,7 +383,7 @@ impl AppView {
     fn render_verification(&mut self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let me = self.account.as_ref().map(|a| a.user_id.clone()).unwrap_or_default();
         let v = self.verification.clone();
-        let frame = modal_frame("デバイスの認証", px(520.), t);
+        let frame = modal_frame(t!("デバイスの認証", "Device verification"), px(520.), t);
         let cancel = |id: &'static str, label: &'static str, cx: &mut Context<Self>| {
             button(id, label, ButtonKind::Secondary, t).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))
         };
@@ -391,21 +392,21 @@ impl AppView {
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(text_block("ログイン済みの別のデバイス（Element など）で認証リクエストを承認してください。", t))
-                .child(div().flex().items_center().gap_2().child(icon(Icon::Clock, px(18.), t.text_muted)).child(text_block("相手の応答を待っています…", t)))
-                .child(buttons_row().child(cancel("ver-cancel", "キャンセル", cx)))
+                .child(text_block(t!("ログイン済みの別のデバイス（Element など）で認証リクエストを承認してください。", "Approve the verification request on another signed-in device (such as Element)."), t))
+                .child(div().flex().items_center().gap_2().child(icon(Icon::Clock, px(18.), t.text_muted)).child(text_block(t!("相手の応答を待っています…", "Waiting for the other side…"), t)))
+                .child(buttons_row().child(cancel("ver-cancel", t!("キャンセル", "Cancel"), cx)))
                 .into_any_element(),
             Some(VerificationView::Incoming { flow_id, user_id, device }) => {
                 let uid = user_id.clone();
                 let f = flow_id.clone();
-                let who = if user_id == me { format!("あなたの別のデバイス{}", device.map(|d| format!("（{d}）")).unwrap_or_default()) } else { user_id.clone() };
+                let who = if user_id == me { tf!("あなたの別のデバイス{}", "Your other device{}", device.map(|d| tf!("（{d}）", " ({d})")).unwrap_or_default()) } else { user_id.clone() };
                 div()
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(text_block(format!("{who} から認証のリクエストが届きました。"), t))
+                    .child(text_block(tf!("{who} から認証のリクエストが届きました。", "{who} sent a verification request."), t))
                     .child(
-                        buttons_row().child(cancel("ver-decline", "拒否", cx)).child(button("ver-accept", "承認", ButtonKind::Primary, t).on_click(cx.listener(move |this, _, _, cx| {
+                        buttons_row().child(cancel("ver-decline", t!("拒否", "Decline"), cx)).child(button("ver-accept", t!("承認", "Accept"), ButtonKind::Primary, t).on_click(cx.listener(move |this, _, _, cx| {
                             this.core.send(Command::AcceptVerification { user_id: uid.clone(), flow_id: f.clone() });
                             cx.notify();
                         }))),
@@ -416,8 +417,8 @@ impl AppView {
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(div().flex().items_center().gap_2().child(icon(Icon::Clock, px(18.), t.text_muted)).child(text_block("相手のデバイスの確認を待っています…", t)))
-                .child(buttons_row().child(cancel("ver-cancel2", "キャンセル", cx)))
+                .child(div().flex().items_center().gap_2().child(icon(Icon::Clock, px(18.), t.text_muted)).child(text_block(t!("相手のデバイスの確認を待っています…", "Waiting for the other device to confirm…"), t)))
+                .child(buttons_row().child(cancel("ver-cancel2", t!("キャンセル", "Cancel"), cx)))
                 .into_any_element(),
             Some(VerificationView::Emojis { flow_id, emojis }) => {
                 let mut row = div().flex().flex_wrap().justify_center().gap_3().py_2();
@@ -430,7 +431,7 @@ impl AppView {
                             .items_center()
                             .gap_1()
                             .child(div().text_size(px(36.)).child(e.symbol.clone()))
-                            .child(div().text_xs().text_color(t.text_muted).text_center().child(crate::emoji::sas_name_ja(&e.description).to_string())),
+                            .child(div().text_xs().text_color(t.text_muted).text_center().child(if plkj_i18n::is_en() { e.description.clone() } else { crate::emoji::sas_name_ja(&e.description).to_string() })),
                     );
                 }
                 let other = self.verification_user(&me);
@@ -440,15 +441,15 @@ impl AppView {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .child(text_block("相手のデバイスに、同じ絵文字が同じ順番で表示されているか確認してください。", t))
+                    .child(text_block(t!("相手のデバイスに、同じ絵文字が同じ順番で表示されているか確認してください。", "Check that the other device shows the same emoji in the same order."), t))
                     .child(row)
                     .child(
                         buttons_row()
-                            .child(button("sas-no", "一致しない", ButtonKind::Danger, t).on_click(cx.listener(move |this, _, _, cx| {
+                            .child(button("sas-no", t!("一致しない", "They don't match"), ButtonKind::Danger, t).on_click(cx.listener(move |this, _, _, cx| {
                                 this.core.send(Command::MismatchSas { user_id: u1.clone(), flow_id: f1.clone() });
                                 cx.notify();
                             })))
-                            .child(button("sas-yes", "一致する", ButtonKind::Primary, t).on_click(cx.listener(move |this, _, _, cx| {
+                            .child(button("sas-yes", t!("一致する", "They match"), ButtonKind::Primary, t).on_click(cx.listener(move |this, _, _, cx| {
                                 this.core.send(Command::ConfirmSas { user_id: u2.clone(), flow_id: f2.clone() });
                                 cx.notify();
                             }))),
@@ -459,17 +460,17 @@ impl AppView {
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(div().flex().items_center().gap_2().child(icon(Icon::ShieldCheck, px(24.), t.success)).child(div().child("認証しました")))
-                .child(buttons_row().child(button("ver-done", "閉じる", ButtonKind::Primary, t).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))))
+                .child(div().flex().items_center().gap_2().child(icon(Icon::ShieldCheck, px(24.), t.success)).child(div().child(t!("認証しました", "Verified"))))
+                .child(buttons_row().child(button("ver-done", t!("閉じる", "Close"), ButtonKind::Primary, t).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))))
                 .into_any_element(),
             Some(VerificationView::Cancelled { reason, .. }) => div()
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(div().flex().items_center().gap_2().child(icon(Icon::ShieldAlert, px(24.), t.warning)).child(div().child("認証は中止されました")))
+                .child(div().flex().items_center().gap_2().child(icon(Icon::ShieldAlert, px(24.), t.warning)).child(div().child(t!("認証は中止されました", "Verification was cancelled"))))
                 .child(text_block(reason, t))
                 .child(
-                    buttons_row().child(cancel("ver-close", "閉じる", cx)).child(button("ver-retry", "もう一度", ButtonKind::Primary, t).on_click(cx.listener(|this, _, _, cx| {
+                    buttons_row().child(cancel("ver-close", t!("閉じる", "Close"), cx)).child(button("ver-retry", t!("もう一度", "Try again"), ButtonKind::Primary, t).on_click(cx.listener(|this, _, _, cx| {
                         this.verification = None;
                         this.core.send(Command::RequestSelfVerification);
                         cx.notify();
@@ -491,9 +492,9 @@ impl AppView {
         let t = cx.global::<Theme>().clone();
         let items: AnyElement = match m.kind.clone() {
             MenuKind::Compose => menu_frame(&t)
-                .child(menu_item("m-newroom", Some(Icon::Hash), "新しい部屋", false, &t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::CreateRoom { encrypted: true }, window, cx))))
-                .child(menu_item("m-dm", Some(Icon::User), "ダイレクトメッセージを開始", false, &t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::StartDm, window, cx))))
-                .child(menu_item("m-join", Some(Icon::Compass), "部屋に参加", false, &t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::JoinRoom, window, cx))))
+                .child(menu_item("m-newroom", Some(Icon::Hash), t!("新しい部屋", "New room"), false, &t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::CreateRoom { encrypted: true }, window, cx))))
+                .child(menu_item("m-dm", Some(Icon::User), t!("ダイレクトメッセージを開始", "Start a direct message"), false, &t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::StartDm, window, cx))))
+                .child(menu_item("m-join", Some(Icon::Compass), t!("部屋に参加", "Join a room"), false, &t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::JoinRoom, window, cx))))
                 .into_any_element(),
             MenuKind::Room(room_id) => self.room_menu(room_id, &t, cx),
             MenuKind::Message { room_id, item } => self.message_menu(room_id, *item, &t, cx),
@@ -501,9 +502,9 @@ impl AppView {
             MenuKind::CallMic => self.call_mic_menu(&t, cx),
             MenuKind::CallCamera => {
                 let d = self.call_ui.devices.clone();
-                let mut f = menu_frame(&t).child(menu_label("カメラ", &t));
+                let mut f = menu_frame(&t).child(menu_label(t!("カメラ", "Camera"), &t));
                 if d.cameras.is_empty() {
-                    f = f.child(div().px_3().py_2().text_sm().text_color(t.text_muted).child("カメラが見つかりません"));
+                    f = f.child(div().px_3().py_2().text_sm().text_color(t.text_muted).child(t!("カメラが見つかりません", "No camera found")));
                 }
                 for c in d.cameras {
                     let idx = c.index;
@@ -541,7 +542,7 @@ impl AppView {
                 menu_frame(&t)
                     .child(row)
                     .child(menu_sep(&t))
-                    .child(menu_item("cr-hand", Some(Icon::Hand), if raised { "手を下ろす" } else { "手を挙げる" }, false, &t).on_click(cx.listener(move |this, _, _, cx| {
+                    .child(menu_item("cr-hand", Some(Icon::Hand), if raised { t!("手を下ろす", "Lower hand") } else { t!("手を挙げる", "Raise hand") }, false, &t).on_click(cx.listener(move |this, _, _, cx| {
                         this.call_cmd(CallCommand::SetHandRaised(!raised));
                         this.menu = None;
                         cx.notify();
@@ -551,21 +552,21 @@ impl AppView {
             MenuKind::CallMore => {
                 let l = self.call_ui.local.clone();
                 menu_frame(&t)
-                    .child(menu_item("cmore-av", Some(Icon::Sliders), "音声とビデオの設定", false, &t).on_click(cx.listener(|this, _, _, cx| this.open_settings(SettingsTab::VoiceVideo, cx))))
-                    .child(menu_item("cmore-fs", Some(Icon::Maximize), "全画面表示の切り替え", false, &t).on_click(cx.listener(|this, _, window, cx| {
+                    .child(menu_item("cmore-av", Some(Icon::Sliders), t!("音声とビデオの設定", "Audio and video settings"), false, &t).on_click(cx.listener(|this, _, _, cx| this.open_settings(SettingsTab::VoiceVideo, cx))))
+                    .child(menu_item("cmore-fs", Some(Icon::Maximize), t!("全画面表示の切り替え", "Toggle full screen"), false, &t).on_click(cx.listener(|this, _, window, cx| {
                         this.menu = None;
                         window.toggle_fullscreen();
                         cx.notify();
                     })))
-                    .child(check_item("cmore-deafen", "スピーカーをミュート", l.deafened, &t).on_click(cx.listener(|this, _, _, cx| {
+                    .child(check_item("cmore-deafen", t!("スピーカーをミュート", "Mute speakers"), l.deafened, &t).on_click(cx.listener(|this, _, _, cx| {
                         this.call_cmd(CallCommand::ToggleDeafen);
                         this.menu = None;
                         cx.notify();
                     })))
-                    .child(check_item("cmore-ptt", "プッシュトゥトーク", l.push_to_talk, &t).on_click(cx.listener(move |this, _, _, cx| {
+                    .child(check_item("cmore-ptt", t!("プッシュトゥトーク", "Push to talk"), l.push_to_talk, &t).on_click(cx.listener(move |this, _, _, cx| {
                         this.call_cmd(CallCommand::SetPushToTalkMode(!l.push_to_talk));
                         if !l.push_to_talk && this.effective_bindings().get(plkj_hotkeys::HotkeyAction::PushToTalk.key()).cloned().flatten().is_none() {
-                            this.toast("キーボード設定でプッシュトゥトークのキーを割り当ててください", false, cx);
+                            this.toast(t!("キーボード設定でプッシュトゥトークのキーを割り当ててください", "Assign a push-to-talk key in Keyboard settings"), false, cx);
                         }
                         this.menu = None;
                         cx.notify();
@@ -616,12 +617,12 @@ impl AppView {
         if invited {
             let (a, b) = (room_id.clone(), room_id.clone());
             return f
-                .child(menu_item("rm-accept", Some(Icon::Check), "参加する", false, t).on_click(cx.listener(move |this, _, _, cx| {
+                .child(menu_item("rm-accept", Some(Icon::Check), t!("参加する", "Join"), false, t).on_click(cx.listener(move |this, _, _, cx| {
                     this.core.send(Command::AcceptInvite(a.clone()));
                     this.menu = None;
                     cx.notify();
                 })))
-                .child(menu_item("rm-reject", Some(Icon::Close), "拒否する", true, t).on_click(cx.listener(move |this, _, _, cx| {
+                .child(menu_item("rm-reject", Some(Icon::Close), t!("拒否する", "Decline"), true, t).on_click(cx.listener(move |this, _, _, cx| {
                     this.core.send(Command::RejectInvite(b.clone()));
                     this.menu = None;
                     cx.notify();
@@ -629,13 +630,13 @@ impl AppView {
                 .into_any_element();
         }
         let r1 = room_id.clone();
-        f = f.child(menu_item("rm-read", Some(Icon::Check), "既読にする", false, t).on_click(cx.listener(move |this, _, _, cx| {
+        f = f.child(menu_item("rm-read", Some(Icon::Check), t!("既読にする", "Mark as read"), false, t).on_click(cx.listener(move |this, _, _, cx| {
             this.core.send(Command::MarkRead { room_id: r1.clone() });
             this.menu = None;
             cx.notify();
         })));
-        f = f.child(menu_sep(t)).child(menu_label("通知", t));
-        for (m, label) in [(RoomNotifyMode::Default, "既定の設定"), (RoomNotifyMode::All, "すべてのメッセージ"), (RoomNotifyMode::MentionsOnly, "メンションとキーワード"), (RoomNotifyMode::Mute, "ミュート")] {
+        f = f.child(menu_sep(t)).child(menu_label(t!("通知", "Notifications"), t));
+        for (m, label) in [(RoomNotifyMode::Default, t!("既定の設定", "Default")), (RoomNotifyMode::All, t!("すべてのメッセージ", "All messages")), (RoomNotifyMode::MentionsOnly, t!("メンションとキーワード", "Mentions and keywords")), (RoomNotifyMode::Mute, t!("ミュート", "Mute"))] {
             let rid = room_id.clone();
             f = f.child(check_item(SharedString::from(format!("rm-n-{label}")), label, mode == m, t).on_click(cx.listener(move |this, _, window, cx| {
                 let rid = rid.clone();
@@ -652,20 +653,20 @@ impl AppView {
         let (r2, r3, r4) = (room_id.clone(), room_id.clone(), room_id.clone());
         let link = room.as_ref().and_then(|r| r.canonical_alias.clone()).unwrap_or(room_id.clone());
         f.child(menu_sep(t))
-            .child(menu_item("rm-invite", Some(Icon::UserPlus), "招待", false, t).on_click(cx.listener(move |this, _, window, cx| this.open_modal(Modal::Invite(r2.clone()), window, cx))))
-            .child(menu_item("rm-link", Some(Icon::Link), "リンクをコピー", false, t).on_click(cx.listener(move |this, _, _, cx| {
+            .child(menu_item("rm-invite", Some(Icon::UserPlus), t!("招待", "Invite"), false, t).on_click(cx.listener(move |this, _, window, cx| this.open_modal(Modal::Invite(r2.clone()), window, cx))))
+            .child(menu_item("rm-link", Some(Icon::Link), t!("リンクをコピー", "Copy link"), false, t).on_click(cx.listener(move |this, _, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(format!("https://matrix.to/#/{}", link.replace('#', "%23"))));
                 this.menu = None;
-                this.toast("コピーしました", false, cx);
+                this.toast(t!("コピーしました", "Copied"), false, cx);
             })))
-            .child(menu_item("rm-info", Some(Icon::Info), "部屋の情報", false, t).on_click(cx.listener(move |this, _, window, cx| {
+            .child(menu_item("rm-info", Some(Icon::Info), t!("部屋の情報", "Room info"), false, t).on_click(cx.listener(move |this, _, window, cx| {
                 this.menu = None;
                 this.select_room(r3.clone(), window, cx);
                 this.show_info = true;
                 cx.notify();
             })))
             .child(menu_sep(t))
-            .child(menu_item("rm-leave", Some(Icon::DoorExit), "退出", true, t).on_click(cx.listener(move |this, _, window, cx| this.open_modal(Modal::ConfirmLeave(r4.clone()), window, cx))))
+            .child(menu_item("rm-leave", Some(Icon::DoorExit), t!("退出", "Leave"), true, t).on_click(cx.listener(move |this, _, window, cx| this.open_modal(Modal::ConfirmLeave(r4.clone()), window, cx))))
             .into_any_element()
     }
 
@@ -684,11 +685,11 @@ impl AppView {
         let mut f = menu_frame(t);
         if sent {
             let (r, i, e) = (room_id.clone(), item.id.clone(), item.event_id.clone());
-            f = f.child(menu_item("mm-react", Some(Icon::Smile), "リアクション", false, t).on_click(cx.listener(move |this, _, window, cx| {
+            f = f.child(menu_item("mm-react", Some(Icon::Smile), t!("リアクション", "Reactions"), false, t).on_click(cx.listener(move |this, _, window, cx| {
                 this.open_modal(Modal::EmojiPicker { room_id: r.clone(), item_id: i.clone(), event_id: e.clone() }, window, cx)
             })));
             let it = item.clone();
-            f = f.child(menu_item("mm-reply", Some(Icon::Reply), "返信", false, t).on_click(cx.listener(move |this, _, window, cx| {
+            f = f.child(menu_item("mm-reply", Some(Icon::Reply), t!("返信", "Reply"), false, t).on_click(cx.listener(move |this, _, window, cx| {
                 this.editing = None;
                 this.reply_to = Some(it.clone());
                 this.menu = None;
@@ -698,14 +699,14 @@ impl AppView {
         }
         if item.is_own && item.editable {
             let it = item.clone();
-            f = f.child(menu_item("mm-edit", Some(Icon::Edit), "編集", false, t).on_click(cx.listener(move |this, _, window, cx| {
+            f = f.child(menu_item("mm-edit", Some(Icon::Edit), t!("編集", "Edit"), false, t).on_click(cx.listener(move |this, _, window, cx| {
                 this.menu = None;
                 this.begin_edit(it.clone(), window, cx);
             })));
         }
         if can_pin && let Some(eid) = item.event_id.clone() {
             let r = room_id.clone();
-            f = f.child(menu_item("mm-pin", Some(Icon::Pin), if pinned { "ピン留めを外す" } else { "ピン留め" }, false, t).on_click(cx.listener(move |this, _, _, cx| {
+            f = f.child(menu_item("mm-pin", Some(Icon::Pin), if pinned { t!("ピン留めを外す", "Unpin") } else { t!("ピン留め", "Pin") }, false, t).on_click(cx.listener(move |this, _, _, cx| {
                 this.core.send(Command::Pin { room_id: r.clone(), event_id: eid.clone(), pin: !pinned });
                 this.core.send(Command::LoadRoomDetails(r.clone()));
                 this.menu = None;
@@ -713,21 +714,21 @@ impl AppView {
             })));
         }
         let text = item.plain_body.clone();
-        f = f.child(menu_item("mm-copy", Some(Icon::Copy), "テキストをコピー", false, t).on_click(cx.listener(move |this, _, _, cx| {
+        f = f.child(menu_item("mm-copy", Some(Icon::Copy), t!("テキストをコピー", "Copy text"), false, t).on_click(cx.listener(move |this, _, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
             this.menu = None;
             cx.notify();
         })));
         if let Some(eid) = item.event_id.clone() {
             let link = format!("https://matrix.to/#/{}/{}", room_id, eid);
-            f = f.child(menu_item("mm-link", Some(Icon::Link), "リンクをコピー", false, t).on_click(cx.listener(move |this, _, _, cx| {
+            f = f.child(menu_item("mm-link", Some(Icon::Link), t!("リンクをコピー", "Copy link"), false, t).on_click(cx.listener(move |this, _, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(link.clone()));
                 this.menu = None;
                 cx.notify();
             })));
         }
         if let Some((m, name)) = media {
-            f = f.child(menu_item("mm-save", Some(Icon::Download), "保存", false, t).on_click(cx.listener(move |this, _, _, cx| {
+            f = f.child(menu_item("mm-save", Some(Icon::Download), t!("保存", "Save"), false, t).on_click(cx.listener(move |this, _, _, cx| {
                 this.menu = None;
                 this.save_media(m.clone(), name.clone(), cx);
                 cx.notify();
@@ -735,7 +736,7 @@ impl AppView {
         }
         if !item.is_own {
             let u = item.sender.clone();
-            f = f.child(menu_sep(t)).child(menu_item("mm-ignore", Some(Icon::Ban), "このユーザーを無視", true, t).on_click(cx.listener(move |this, _, _, cx| {
+            f = f.child(menu_sep(t)).child(menu_item("mm-ignore", Some(Icon::Ban), t!("このユーザーを無視", "Ignore this user"), true, t).on_click(cx.listener(move |this, _, _, cx| {
                 this.core.send(Command::IgnoreUser(u.clone()));
                 this.menu = None;
                 cx.notify();
@@ -743,7 +744,7 @@ impl AppView {
         }
         if can_redact && sent {
             let (r, i, e) = (room_id.clone(), item.id.clone(), item.event_id.clone());
-            f = f.child(menu_sep(t)).child(menu_item("mm-delete", Some(Icon::Trash), "削除", true, t).on_click(cx.listener(move |this, _, window, cx| {
+            f = f.child(menu_sep(t)).child(menu_item("mm-delete", Some(Icon::Trash), t!("削除", "Delete"), true, t).on_click(cx.listener(move |this, _, window, cx| {
                 this.open_modal(Modal::ConfirmRedact { room_id: r.clone(), item_id: i.clone(), event_id: e.clone() }, window, cx)
             })));
         }
@@ -773,14 +774,14 @@ impl AppView {
         f = f.child(menu_sep(t));
         if !is_me {
             let u = user_id.clone();
-            f = f.child(menu_item("mem-dm", Some(Icon::Chat), "ダイレクトメッセージ", false, t).on_click(cx.listener(move |this, _, _, cx| {
+            f = f.child(menu_item("mem-dm", Some(Icon::Chat), t!("ダイレクトメッセージ", "Direct message"), false, t).on_click(cx.listener(move |this, _, _, cx| {
                 // 既存の DM があればそこへ
                 this.core.send(Command::CreateDm { user_id: u.clone() });
                 this.menu = None;
                 cx.notify();
             })));
             let mention = format!("{name} ");
-            f = f.child(menu_item("mem-mention", Some(Icon::AtSign), "メンション", false, t).on_click(cx.listener(move |this, _, window, cx| {
+            f = f.child(menu_item("mem-mention", Some(Icon::AtSign), t!("メンション", "Mention"), false, t).on_click(cx.listener(move |this, _, window, cx| {
                 let m = mention.clone();
                 this.inputs.composer.update(cx, |i, cx| {
                     i.insert(&m, cx);
@@ -791,7 +792,7 @@ impl AppView {
             })));
         }
         let u = user_id.clone();
-        f = f.child(menu_item("mem-copy", Some(Icon::Copy), "ユーザー ID をコピー", false, t).on_click(cx.listener(move |this, _, _, cx| {
+        f = f.child(menu_item("mem-copy", Some(Icon::Copy), t!("ユーザー ID をコピー", "Copy user ID"), false, t).on_click(cx.listener(move |this, _, _, cx| {
             cx.write_to_clipboard(ClipboardItem::new_string(u.clone()));
             this.menu = None;
             cx.notify();
@@ -802,7 +803,7 @@ impl AppView {
             }
             if can_kick {
                 let (r, u) = (room_id.clone(), user_id.clone());
-                f = f.child(menu_item("mem-kick", Some(Icon::UserMinus), "キック", true, t).on_click(cx.listener(move |this, _, window, cx| {
+                f = f.child(menu_item("mem-kick", Some(Icon::UserMinus), t!("キック", "Kick"), true, t).on_click(cx.listener(move |this, _, window, cx| {
                     this.open_modal(Modal::KickBan { room_id: r.clone(), user_id: u.clone(), ban: false }, window, cx)
                 })));
             }
@@ -814,7 +815,7 @@ impl AppView {
             }
             let u = user_id.clone();
             let ignored = self.ignored.contains(&user_id);
-            f = f.child(menu_sep(t)).child(menu_item("mem-ignore", Some(Icon::EyeOff), if ignored { "無視をやめる" } else { "無視する" }, !ignored, t).on_click(cx.listener(move |this, _, _, cx| {
+            f = f.child(menu_sep(t)).child(menu_item("mem-ignore", Some(Icon::EyeOff), if ignored { t!("無視をやめる", "Stop ignoring") } else { t!("無視する", "Ignore") }, !ignored, t).on_click(cx.listener(move |this, _, _, cx| {
                 if ignored {
                     this.core.send(Command::UnignoreUser(u.clone()));
                 } else {
@@ -831,9 +832,9 @@ impl AppView {
     fn call_mic_menu(&mut self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let d = self.call_ui.devices.clone();
         let l = self.call_ui.local.clone();
-        let mut f = menu_frame(t).min_w(px(280.)).child(menu_label("マイク", t));
+        let mut f = menu_frame(t).min_w(px(280.)).child(menu_label(t!("マイク", "Microphone"), t));
         if d.microphones.is_empty() {
-            f = f.child(div().px_3().py_2().text_sm().text_color(t.text_muted).child("マイクが見つかりません"));
+            f = f.child(div().px_3().py_2().text_sm().text_color(t.text_muted).child(t!("マイクが見つかりません", "No microphone found")));
         }
         for m in d.microphones {
             let id = m.id.clone();
@@ -844,9 +845,9 @@ impl AppView {
                 this.menu = None;
             })));
         }
-        f = f.child(menu_sep(t)).child(menu_label("スピーカー", t));
+        f = f.child(menu_sep(t)).child(menu_label(t!("スピーカー", "Speaker"), t));
         if d.speakers.is_empty() {
-            f = f.child(div().px_3().py_2().text_sm().text_color(t.text_muted).child("スピーカーが見つかりません"));
+            f = f.child(div().px_3().py_2().text_sm().text_color(t.text_muted).child(t!("スピーカーが見つかりません", "No speaker found")));
         }
         for s in d.speakers {
             let id = s.id.clone();
@@ -858,13 +859,13 @@ impl AppView {
             })));
         }
         f.child(menu_sep(t))
-            .child(check_item("mic-ns", "ノイズ抑制", l.noise_suppression, t).on_click(cx.listener(|this, _, window, cx| {
+            .child(check_item("mic-ns", t!("ノイズ抑制", "Noise suppression"), l.noise_suppression, t).on_click(cx.listener(|this, _, window, cx| {
                 this.update_settings(window, cx, |s| s.media.noise_suppression = !s.media.noise_suppression);
             })))
-            .child(check_item("mic-ec", "エコーキャンセル", l.echo_cancellation, t).on_click(cx.listener(|this, _, window, cx| {
+            .child(check_item("mic-ec", t!("エコーキャンセル", "Echo cancellation"), l.echo_cancellation, t).on_click(cx.listener(|this, _, window, cx| {
                 this.update_settings(window, cx, |s| s.media.echo_cancellation = !s.media.echo_cancellation);
             })))
-            .child(check_item("mic-deafen", "スピーカーをミュート", l.deafened, t).on_click(cx.listener(|this, _, _, cx| {
+            .child(check_item("mic-deafen", t!("スピーカーをミュート", "Mute speakers"), l.deafened, t).on_click(cx.listener(|this, _, _, cx| {
                 this.call_cmd(CallCommand::ToggleDeafen);
                 cx.notify();
             })))

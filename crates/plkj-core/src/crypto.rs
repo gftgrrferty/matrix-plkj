@@ -1,5 +1,6 @@
 //! 暗号化まわり: デバイス一覧、絵文字によるデバイス認証、リカバリー、アイデンティティリセット。
 
+use plkj_i18n::{t, tf};
 use std::sync::Arc;
 
 use futures::StreamExt;
@@ -145,7 +146,7 @@ pub(crate) async fn reset_identity(inner: &Arc<Inner>, client: &Client, password
                 handle.reset(password_auth(client, &password, Some(info.session().to_owned()))).await?;
             }
             CrossSigningResetAuthType::OAuth(_) => {
-                anyhow::bail!("OAuth アカウントのアイデンティティリセットには未対応です");
+                anyhow::bail!(t!("OAuth アカウントのアイデンティティリセットには未対応です", "Identity reset is not supported for OAuth accounts"));
             }
         }
     }
@@ -175,12 +176,12 @@ pub(crate) fn install_verification_handlers(inner: Arc<Inner>, client: &Client) 
 }
 
 pub(crate) async fn request_self_verification(inner: Arc<Inner>, client: Client) -> anyhow::Result<()> {
-    let user_id = client.user_id().ok_or_else(|| anyhow::anyhow!("未ログイン"))?.to_owned();
+    let user_id = client.user_id().ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?.to_owned();
     let identity = client
         .encryption()
         .get_user_identity(&user_id)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("アカウントのクロス署名がまだ設定されていません"))?;
+        .ok_or_else(|| anyhow::anyhow!(t!("アカウントのクロス署名がまだ設定されていません", "Cross-signing is not set up for this account yet")))?;
     let req = identity.request_verification().await?;
     inner.emit(CoreEvent::Verification(VerificationView::Requested { flow_id: req.flow_id().to_string() }));
     tokio::spawn(watch_request(inner, req));
@@ -193,7 +194,7 @@ pub(crate) async fn accept_verification(inner: Arc<Inner>, client: Client, user_
         .encryption()
         .get_verification_request(&uid, flow_id)
         .await
-        .ok_or_else(|| anyhow::anyhow!("認証リクエストが見つかりません"))?;
+        .ok_or_else(|| anyhow::anyhow!(t!("認証リクエストが見つかりません", "Verification request not found")))?;
     req.accept().await?;
     let _ = inner;
     Ok(())
@@ -213,7 +214,7 @@ async fn watch_request(inner: Arc<Inner>, req: VerificationRequest) {
                             tokio::spawn(watch_sas(inner.clone(), sas, flow_id.clone()));
                         }
                         Ok(None) => {}
-                        Err(e) => inner.error(format!("SAS を開始できません: {e}")),
+                        Err(e) => inner.error(tf!("SAS を開始できません: {e}", "Cannot start SAS: {e}")),
                     }
                 }
             }
@@ -282,7 +283,7 @@ async fn find_sas(client: &Client, user_id: &str, flow_id: &str) -> anyhow::Resu
     let uid: OwnedUserId = user_id.parse()?;
     match client.encryption().get_verification(&uid, flow_id).await {
         Some(Verification::SasV1(sas)) => Ok(sas),
-        _ => anyhow::bail!("認証フローが見つかりません"),
+        _ => anyhow::bail!(t!("認証フローが見つかりません", "Verification flow not found")),
     }
 }
 

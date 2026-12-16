@@ -1,5 +1,6 @@
 //! 設定画面（オーバーレイ）。左にカテゴリ、右に内容。
 
+use plkj_i18n::{t, tf};
 use gpui::{AnyElement, ClipboardItem, Context, FontWeight, IntoElement, SharedString, Window, div, prelude::*, px};
 use plkj_call::CallCommand;
 use plkj_core::{
@@ -16,19 +17,22 @@ use crate::{
     widgets::{self, ButtonKind, avatar, button, field, icon, icon_button, segmented, setting_row, toggle},
 };
 
-const TABS: &[(SettingsTab, Icon, &str)] = &[
-    (SettingsTab::Account, Icon::User, "アカウント"),
-    (SettingsTab::Sessions, Icon::Smartphone, "セッション"),
-    (SettingsTab::Appearance, Icon::Palette, "外観"),
-    (SettingsTab::Notifications, Icon::Bell, "通知"),
-    (SettingsTab::Preferences, Icon::Sliders, "環境設定"),
-    (SettingsTab::Keyboard, Icon::Keyboard, "キーボード"),
-    (SettingsTab::Sidebar, Icon::Sidebar, "サイドバー"),
-    (SettingsTab::VoiceVideo, Icon::Headphones, "音声とビデオ"),
-    (SettingsTab::Security, Icon::Shield, "セキュリティーとプライバシー"),
-    (SettingsTab::Encryption, Icon::Key, "暗号化"),
-    (SettingsTab::Help, Icon::Help, "ヘルプと概要"),
-];
+/// 設定のカテゴリ（表示言語で名前が変わるので毎回作る）
+fn tabs() -> [(SettingsTab, Icon, &'static str); 11] {
+    [
+    (SettingsTab::Account, Icon::User, t!("アカウント", "Account")),
+    (SettingsTab::Sessions, Icon::Smartphone, t!("セッション", "Sessions")),
+    (SettingsTab::Appearance, Icon::Palette, t!("外観", "Appearance")),
+    (SettingsTab::Notifications, Icon::Bell, t!("通知", "Notifications")),
+    (SettingsTab::Preferences, Icon::Sliders, t!("環境設定", "Preferences")),
+    (SettingsTab::Keyboard, Icon::Keyboard, t!("キーボード", "Keyboard")),
+    (SettingsTab::Sidebar, Icon::Sidebar, t!("サイドバー", "Sidebar")),
+    (SettingsTab::VoiceVideo, Icon::Headphones, t!("音声とビデオ", "Voice & Video")),
+    (SettingsTab::Security, Icon::Shield, t!("セキュリティーとプライバシー", "Security & Privacy")),
+    (SettingsTab::Encryption, Icon::Key, t!("暗号化", "Encryption")),
+    (SettingsTab::Help, Icon::Help, t!("ヘルプと概要", "Help & About")),
+]
+}
 
 /// "ctrl+shift+KeyM" → "Ctrl + Shift + M"
 pub fn pretty_binding(b: &str) -> String {
@@ -64,8 +68,8 @@ impl AppView {
     pub fn render_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.global::<Theme>().clone();
         let mut nav = div().w(px(240.)).flex_none().flex().flex_col().gap_0p5().p_3().bg(t.panel).border_r_1().border_color(t.border);
-        nav = nav.child(div().px_3().py_2().text_lg().font_weight(FontWeight::SEMIBOLD).child("設定"));
-        for (tab, i, label) in TABS.iter().copied() {
+        nav = nav.child(div().px_3().py_2().text_lg().font_weight(FontWeight::SEMIBOLD).child(t!("設定", "Settings")));
+        for (tab, i, label) in tabs() {
             let selected = self.settings_tab == tab;
             nav = nav.child(
                 div()
@@ -89,7 +93,7 @@ impl AppView {
                     .child(label),
             );
         }
-        let title = TABS.iter().find(|(tab, _, _)| *tab == self.settings_tab).map(|x| x.2).unwrap_or("");
+        let title = tabs().into_iter().find(|(tab, _, _)| *tab == self.settings_tab).map(|x| x.2).unwrap_or("");
         let body = match self.settings_tab {
             SettingsTab::Account => self.settings_account(&t, cx),
             SettingsTab::Sessions => self.settings_sessions(&t, cx),
@@ -146,7 +150,7 @@ impl AppView {
                                     .justify_between()
                                     .px_6()
                                     .child(div().text_xl().font_weight(FontWeight::SEMIBOLD).child(title))
-                                    .child(icon_button("settings-close", Icon::Close, "閉じる（Esc）", &t).on_click(cx.listener(|this, _, _, cx| {
+                                    .child(icon_button("settings-close", Icon::Close, t!("閉じる（Esc）", "Close (Esc)"), &t).on_click(cx.listener(|this, _, _, cx| {
                                         this.settings_open = false;
                                         cx.notify();
                                     }))),
@@ -179,8 +183,8 @@ impl AppView {
                             .gap_2()
                             .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child(if name.is_empty() { user_id.clone() } else { name.clone() }))
                             .child(div().text_sm().text_color(t.text_muted).child(user_id.clone()))
-                            .child(button("change-avatar", "アバターを変更", ButtonKind::Secondary, t).on_click(cx.listener(|this, _, _, cx| {
-                                let rx = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("選択".into()) });
+                            .child(button("change-avatar", t!("アバターを変更", "Change avatar"), ButtonKind::Secondary, t).on_click(cx.listener(|this, _, _, cx| {
+                                let rx = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some(t!("選択", "Choose").into()) });
                                 let core = this.core.clone();
                                 cx.spawn(async move |_, _| {
                                     if let Ok(Ok(Some(mut paths))) = rx.await
@@ -198,20 +202,20 @@ impl AppView {
                     .flex()
                     .items_end()
                     .gap_2()
-                    .child(div().flex_1().child(field(Some("表示名"), self.inputs.display_name.clone(), t)))
-                    .child(button("save-name", "保存", ButtonKind::Primary, t).on_click(cx.listener(|this, _, _, cx| this.save_display_name(cx)))),
+                    .child(div().flex_1().child(field(Some(t!("表示名", "Display name")), self.inputs.display_name.clone(), t)))
+                    .child(button("save-name", t!("保存", "Save"), ButtonKind::Primary, t).on_click(cx.listener(|this, _, _, cx| this.save_display_name(cx)))),
             )
             .child(setting_row(
-                "言語",
-                Some("表示に使う言語（現在は日本語のみ完全対応）"),
-                segmented("lang", &[(Language::Japanese, "日本語"), (Language::English, "English")], &lang, t, {
+                t!("言語", "Language"),
+                Some(t!("表示に使う言語", "Language used for the interface")),
+                segmented("lang", &[(Language::Japanese, t!("日本語", "日本語")), (Language::English, "English")], &lang, t, {
                     let view = cx.entity();
                     move |v, window, cx| view.update(cx, |this, cx| this.update_settings(window, cx, |s| s.language = v))
                 }),
                 t,
             ))
             .child(
-                div().pt_4().flex().child(button("logout", "ログアウト", ButtonKind::Danger, t).on_click(cx.listener(|this, _, _, cx| {
+                div().pt_4().flex().child(button("logout", t!("ログアウト", "Sign out"), ButtonKind::Danger, t).on_click(cx.listener(|this, _, _, cx| {
                     // まず危険性を確認してから確認ダイアログを出す
                     this.core.send(Command::CheckLogout);
                     cx.notify();
@@ -225,14 +229,14 @@ impl AppView {
         let mut devices = self.devices.clone();
         devices.sort_by(|a, b| b.is_current.cmp(&a.is_current).then(b.last_seen_ts.cmp(&a.last_seen_ts)));
         if devices.is_empty() {
-            list = list.child(div().text_sm().text_color(t.text_muted).child("読み込み中…"));
+            list = list.child(div().text_sm().text_color(t.text_muted).child(t!("読み込み中…", "Loading…")));
         }
         let own_verified = self.encryption.as_ref().is_some_and(|e| e.device_verified);
         for d in devices {
             let id = d.device_id.clone();
             let renaming = self.renaming_device.as_deref() == Some(id.as_str());
             let name = d.display_name.clone().unwrap_or_else(|| d.device_id.clone());
-            let last = d.last_seen_ts.map(|ts| format!("最終利用: {} {}", widgets::format_date(ts), widgets::format_time(ts, self.settings.appearance.time_format == TimeFormat::H12)));
+            let last = d.last_seen_ts.map(|ts| tf!("最終利用: {} {}", "Last used: {} {}", widgets::format_date(ts), widgets::format_time(ts, self.settings.appearance.time_format == TimeFormat::H12)));
             let id_rename = id.clone();
             let id_delete = id.clone();
             let current_name = name.clone();
@@ -255,7 +259,7 @@ impl AppView {
                             .gap_0p5()
                             .child(if renaming {
                                 div().flex().gap_2().items_center().child(div().flex_1().child(field(None, self.inputs.device_name.clone(), t))).child(
-                                    button(SharedString::from(format!("dev-save-{id}")), "保存", ButtonKind::Primary, t).on_click(cx.listener(|this, _, _, cx| this.save_device_name(cx))),
+                                    button(SharedString::from(format!("dev-save-{id}")), t!("保存", "Save"), ButtonKind::Primary, t).on_click(cx.listener(|this, _, _, cx| this.save_device_name(cx))),
                                 ).into_any_element()
                             } else {
                                 div()
@@ -263,7 +267,7 @@ impl AppView {
                                     .items_center()
                                     .gap_2()
                                     .child(div().font_weight(FontWeight::SEMIBOLD).truncate().child(name.clone()))
-                                    .when(d.is_current, |x| x.child(div().text_xs().px_1p5().rounded_sm().bg(t.accent).text_color(t.on_accent).child("このデバイス")))
+                                    .when(d.is_current, |x| x.child(div().text_xs().px_1p5().rounded_sm().bg(t.accent).text_color(t.on_accent).child(t!("このデバイス", "This device"))))
                                     .into_any_element()
                             })
                             .child(div().text_xs().text_color(t.text_faint).child(d.device_id.clone()))
@@ -275,12 +279,12 @@ impl AppView {
                                     .text_xs()
                                     .text_color(if d.is_verified { t.success } else { t.warning })
                                     .child(icon(if d.is_verified { Icon::ShieldCheck } else { Icon::ShieldAlert }, px(14.), if d.is_verified { t.success } else { t.warning }))
-                                    .child(if d.is_verified { "認証済み" } else { "未認証" })
+                                    .child(if d.is_verified { t!("認証済み", "Verified") } else { t!("未認証", "Not verified") })
                                     .when_some(last, |x, l| x.child(div().ml_2().text_color(t.text_faint).child(l))),
                             ),
                     )
                     .when(!renaming, |x| {
-                        x.child(icon_button(SharedString::from(format!("dev-rename-{id}")), Icon::Edit, "名前を変更", t).on_click(cx.listener(move |this, _, window, cx| {
+                        x.child(icon_button(SharedString::from(format!("dev-rename-{id}")), Icon::Edit, t!("名前を変更", "Rename"), t).on_click(cx.listener(move |this, _, window, cx| {
                             this.renaming_device = Some(id_rename.clone());
                             let n = current_name.clone();
                             this.inputs.device_name.update(cx, |i, cx| {
@@ -291,13 +295,13 @@ impl AppView {
                         })))
                     })
                     .when(!d.is_current && !d.is_verified && own_verified, |x| {
-                        x.child(button(SharedString::from(format!("dev-verify-{id}")), "認証", ButtonKind::Secondary, t).on_click(cx.listener(|this, _, window, cx| {
+                        x.child(button(SharedString::from(format!("dev-verify-{id}")), t!("認証", "Verify"), ButtonKind::Secondary, t).on_click(cx.listener(|this, _, window, cx| {
                             this.core.send(Command::RequestSelfVerification);
                             this.open_modal(Modal::Verification, window, cx);
                         })))
                     })
                     .when(!d.is_current, |x| {
-                        x.child(icon_button(SharedString::from(format!("dev-del-{id}")), Icon::Trash, "サインアウトさせる", t).on_click(cx.listener(move |this, _, window, cx| {
+                        x.child(icon_button(SharedString::from(format!("dev-del-{id}")), Icon::Trash, t!("サインアウトさせる", "Sign out"), t).on_click(cx.listener(move |this, _, window, cx| {
                             this.open_modal(Modal::DeleteDevice(id_delete.clone()), window, cx);
                         })))
                     }),
@@ -307,7 +311,7 @@ impl AppView {
             .flex()
             .flex_col()
             .gap_4()
-            .child(div().text_sm().text_color(t.text_muted).child("このアカウントでサインインしているデバイスです。心当たりのないデバイスはサインアウトさせてください。"))
+            .child(div().text_sm().text_color(t.text_muted).child(t!("このアカウントでサインインしているデバイスです。心当たりのないデバイスはサインアウトさせてください。", "Devices signed in to this account. Sign out any device you don't recognize.")))
             .when(!own_verified, |d| {
                 d.child(
                     div()
@@ -318,12 +322,12 @@ impl AppView {
                         .rounded_lg()
                         .bg(t.warning.opacity(0.15))
                         .child(icon(Icon::ShieldAlert, px(20.), t.warning))
-                        .child(div().flex_1().text_sm().child("このデバイスは未認証です。他のデバイスで認証するか、リカバリーキーを入力してください。"))
-                        .child(button("verify-this", "認証する", ButtonKind::Primary, t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::VerifyThisDevice, window, cx)))),
+                        .child(div().flex_1().text_sm().child(t!("このデバイスは未認証です。他のデバイスで認証するか、リカバリーキーを入力してください。", "This device is not verified. Verify it with another device or enter your recovery key.")))
+                        .child(button("verify-this", t!("認証する", "Verify"), ButtonKind::Primary, t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::VerifyThisDevice, window, cx)))),
                 )
             })
             .child(list)
-            .child(div().child(button("reload-devices", "再読み込み", ButtonKind::Ghost, t).on_click(cx.listener(|this, _, _, _| this.core.send(Command::LoadDevices)))))
+            .child(div().child(button("reload-devices", t!("再読み込み", "Reload"), ButtonKind::Ghost, t).on_click(cx.listener(|this, _, _, _| this.core.send(Command::LoadDevices)))))
             .into_any_element()
     }
 
@@ -338,46 +342,46 @@ impl AppView {
             .flex()
             .flex_col()
             .child(setting_row(
-                "テーマ",
+                t!("テーマ", "Theme"),
                 None,
-                segmented("theme", &[(ThemeMode::Light, "ライト"), (ThemeMode::Dark, "ダーク"), (ThemeMode::System, "システムに合わせる")], &a.theme, t, move |v, w, cx| {
+                segmented("theme", &[(ThemeMode::Light, t!("ライト", "Light")), (ThemeMode::Dark, t!("ダーク", "Dark")), (ThemeMode::System, t!("システムに合わせる", "Match system"))], &a.theme, t, move |v, w, cx| {
                     v1.update(cx, |this, cx| this.update_settings(w, cx, |s| s.appearance.theme = v))
                 }),
                 t,
             ))
             .child(setting_row(
-                "フォントサイズ",
+                t!("フォントサイズ", "Font size"),
                 Some(&format!("{} px", a.font_size as i32)),
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(icon_button("font-down", Icon::Minus, "小さく", t).on_click(set!(cx, |s| s.appearance.font_size = (s.appearance.font_size - 1.0).max(11.0))))
+                    .child(icon_button("font-down", Icon::Minus, t!("小さく", "Smaller"), t).on_click(set!(cx, |s| s.appearance.font_size = (s.appearance.font_size - 1.0).max(11.0))))
                     .child(div().w(px(36.)).text_center().child(format!("{}", a.font_size as i32)))
-                    .child(icon_button("font-up", Icon::Plus, "大きく", t).on_click(set!(cx, |s| s.appearance.font_size = (s.appearance.font_size + 1.0).min(22.0))))
-                    .child(button("font-reset", "初期値", ButtonKind::Ghost, t).on_click(set!(cx, |s| s.appearance.font_size = 14.0))),
+                    .child(icon_button("font-up", Icon::Plus, t!("大きく", "Larger"), t).on_click(set!(cx, |s| s.appearance.font_size = (s.appearance.font_size + 1.0).min(22.0))))
+                    .child(button("font-reset", t!("初期値", "Default"), ButtonKind::Ghost, t).on_click(set!(cx, |s| s.appearance.font_size = 14.0))),
                 t,
             ))
             .child(setting_row(
-                "メッセージのレイアウト",
+                t!("メッセージのレイアウト", "Message layout"),
                 None,
-                segmented("layout", &[(MessageLayout::Modern, "モダン"), (MessageLayout::Bubble, "吹き出し"), (MessageLayout::Irc, "IRC")], &a.layout, t, move |v, w, cx| {
+                segmented("layout", &[(MessageLayout::Modern, t!("モダン", "Modern")), (MessageLayout::Bubble, t!("吹き出し", "Bubbles")), (MessageLayout::Irc, "IRC")], &a.layout, t, move |v, w, cx| {
                     v2.update(cx, |this, cx| this.update_settings(w, cx, |s| s.appearance.layout = v))
                 }),
                 t,
             ))
             .child(setting_row(
-                "画像の大きさ",
+                t!("画像の大きさ", "Image size"),
                 None,
-                segmented("imgsize", &[(ImageSize::Small, "小"), (ImageSize::Medium, "中"), (ImageSize::Large, "大")], &a.image_size, t, move |v, w, cx| {
+                segmented("imgsize", &[(ImageSize::Small, t!("小", "Small")), (ImageSize::Medium, t!("中", "Medium")), (ImageSize::Large, t!("大", "Large"))], &a.image_size, t, move |v, w, cx| {
                     v3.update(cx, |this, cx| this.update_settings(w, cx, |s| s.appearance.image_size = v))
                 }),
                 t,
             ))
             .child(setting_row(
-                "時刻の表示",
+                t!("時刻の表示", "Time format"),
                 None,
-                segmented("timefmt", &[(TimeFormat::H24, "24時間"), (TimeFormat::H12, "12時間")], &a.time_format, t, move |v, w, cx| {
+                segmented("timefmt", &[(TimeFormat::H24, t!("24時間", "24-hour")), (TimeFormat::H12, t!("12時間", "12-hour"))], &a.time_format, t, move |v, w, cx| {
                     v4.update(cx, |this, cx| this.update_settings(w, cx, |s| s.appearance.time_format = v))
                 }),
                 t,
@@ -402,7 +406,7 @@ impl AppView {
                     .bg(t.surface)
                     .text_sm()
                     .child(k.clone())
-                    .child(icon_button(SharedString::from(format!("kw-del-{k}")), Icon::Close, "削除", t).on_click(set!(cx, |s| s.notifications.keywords.retain(|x| x != &k2)))),
+                    .child(icon_button(SharedString::from(format!("kw-del-{k}")), Icon::Close, t!("削除", "Delete"), t).on_click(set!(cx, |s| s.notifications.keywords.retain(|x| x != &k2)))),
             );
         }
         let mut per_room = div().flex().flex_col();
@@ -415,7 +419,7 @@ impl AppView {
                 None,
                 segmented(
                     &format!("pr-{room_id}"),
-                    &[(RoomNotifyMode::Default, "既定"), (RoomNotifyMode::All, "すべて"), (RoomNotifyMode::MentionsOnly, "メンション"), (RoomNotifyMode::Mute, "ミュート")],
+                    &[(RoomNotifyMode::Default, t!("既定", "Default")), (RoomNotifyMode::All, t!("すべて", "All")), (RoomNotifyMode::MentionsOnly, t!("メンション", "Mention")), (RoomNotifyMode::Mute, t!("ミュート", "Mute"))],
                     mode,
                     t,
                     move |v, w, cx| {
@@ -437,12 +441,12 @@ impl AppView {
         div()
             .flex()
             .flex_col()
-            .child(setting_row("デスクトップ通知", Some("OS の通知センターに表示します"), toggle("n-desktop", n.desktop, t).on_click(set!(cx, |s| s.notifications.desktop = !s.notifications.desktop)), t))
-            .child(setting_row("通知に本文を表示", Some("オフのときは「新しいメッセージ」とだけ表示します"), toggle("n-body", n.show_body, t).on_click(set!(cx, |s| s.notifications.show_body = !s.notifications.show_body)), t))
-            .child(setting_row("通知音", None, toggle("n-sound", n.sound, t).on_click(set!(cx, |s| s.notifications.sound = !s.notifications.sound)), t))
-            .child(setting_row("メンションとキーワードのみ", Some("自分宛てのメッセージとキーワードだけ通知します"), toggle("n-mentions", n.mentions_only, t).on_click(set!(cx, |s| s.notifications.mentions_only = !s.notifications.mentions_only)), t))
-            .child(div().pt_4().font_weight(FontWeight::SEMIBOLD).child("キーワード"))
-            .child(div().text_xs().text_color(t.text_muted).child("この言葉を含むメッセージは必ず通知します"))
+            .child(setting_row(t!("デスクトップ通知", "Desktop notifications"), Some(t!("OS の通知センターに表示します", "Show in the OS notification center")), toggle("n-desktop", n.desktop, t).on_click(set!(cx, |s| s.notifications.desktop = !s.notifications.desktop)), t))
+            .child(setting_row(t!("通知に本文を表示", "Show message content in notifications"), Some(t!("オフのときは「新しいメッセージ」とだけ表示します", "When off, only \"New message\" is shown")), toggle("n-body", n.show_body, t).on_click(set!(cx, |s| s.notifications.show_body = !s.notifications.show_body)), t))
+            .child(setting_row(t!("通知音", "Notification sound"), None, toggle("n-sound", n.sound, t).on_click(set!(cx, |s| s.notifications.sound = !s.notifications.sound)), t))
+            .child(setting_row(t!("メンションとキーワードのみ", "Mentions and keywords only"), Some(t!("自分宛てのメッセージとキーワードだけ通知します", "Notify only for messages addressed to you and keywords")), toggle("n-mentions", n.mentions_only, t).on_click(set!(cx, |s| s.notifications.mentions_only = !s.notifications.mentions_only)), t))
+            .child(div().pt_4().font_weight(FontWeight::SEMIBOLD).child(t!("キーワード", "Keywords")))
+            .child(div().text_xs().text_color(t.text_muted).child(t!("この言葉を含むメッセージは必ず通知します", "Always notify for messages containing these words")))
             .child(keywords)
             .child(
                 div()
@@ -450,10 +454,10 @@ impl AppView {
                     .items_end()
                     .gap_2()
                     .child(div().flex_1().child(field(None, self.inputs.keyword.clone(), t)))
-                    .child(button("kw-add", "追加", ButtonKind::Primary, t).on_click(cx.listener(|this, _, _, cx| this.add_keyword(cx)))),
+                    .child(button("kw-add", t!("追加", "Add"), ButtonKind::Primary, t).on_click(cx.listener(|this, _, _, cx| this.add_keyword(cx)))),
             )
-            .child(div().pt_6().font_weight(FontWeight::SEMIBOLD).child("部屋ごとの設定"))
-            .child(div().text_xs().text_color(t.text_muted).child("部屋の情報パネルや部屋のメニューから変更できます"))
+            .child(div().pt_6().font_weight(FontWeight::SEMIBOLD).child(t!("部屋ごとの設定", "Per-room settings")))
+            .child(div().text_xs().text_color(t.text_muted).child(t!("部屋の情報パネルや部屋のメニューから変更できます", "Change these from the room info panel or the room menu")))
             .child(per_room)
             .into_any_element()
     }
@@ -463,34 +467,34 @@ impl AppView {
         div()
             .flex()
             .flex_col()
-            .child(setting_row("既読を送信", Some("オフにすると相手に既読が表示されません"), toggle("p-rr", p.send_read_receipts, t).on_click(set!(cx, |s| s.preferences.send_read_receipts = !s.preferences.send_read_receipts)), t))
-            .child(setting_row("入力中であることを送信", None, toggle("p-typing", p.send_typing, t).on_click(set!(cx, |s| s.preferences.send_typing = !s.preferences.send_typing)), t))
+            .child(setting_row(t!("既読を送信", "Send read receipts"), Some(t!("オフにすると相手に既読が表示されません", "When off, others won't see that you've read messages")), toggle("p-rr", p.send_read_receipts, t).on_click(set!(cx, |s| s.preferences.send_read_receipts = !s.preferences.send_read_receipts)), t))
+            .child(setting_row(t!("入力中であることを送信", "Send typing notifications"), None, toggle("p-typing", p.send_typing, t).on_click(set!(cx, |s| s.preferences.send_typing = !s.preferences.send_typing)), t))
             .child(setting_row(
-                if cfg!(target_os = "macos") { "Cmd+Enter で送信" } else { "Ctrl+Enter で送信" },
-                Some("オンのとき Enter は改行になります"),
+                if cfg!(target_os = "macos") { t!("Cmd+Enter で送信", "Send with Cmd+Enter") } else { t!("Ctrl+Enter で送信", "Send with Ctrl+Enter") },
+                Some(t!("オンのとき Enter は改行になります", "When on, Enter inserts a new line")),
                 toggle("p-ctrl", p.ctrl_enter_to_send, t).on_click(set!(cx, |s| s.preferences.ctrl_enter_to_send = !s.preferences.ctrl_enter_to_send)),
                 t,
             ))
-            .child(setting_row("Markdown を使う", None, toggle("p-md", p.markdown, t).on_click(set!(cx, |s| s.preferences.markdown = !s.preferences.markdown)), t))
-            .child(setting_row("絵文字の候補を表示", Some(":smile のように入力すると候補を出します"), toggle("p-emoji", p.emoji_suggestions, t).on_click(set!(cx, |s| s.preferences.emoji_suggestions = !s.preferences.emoji_suggestions)), t))
-            .child(setting_row("リンクのプレビュー", Some("ホームサーバー経由で取得します"), toggle("p-links", p.link_previews, t).on_click(set!(cx, |s| s.preferences.link_previews = !s.preferences.link_previews)), t))
-            .child(setting_row("GIF などを自動再生", None, toggle("p-autoplay", p.autoplay_media, t).on_click(set!(cx, |s| s.preferences.autoplay_media = !s.preferences.autoplay_media)), t))
-            .child(setting_row("参加・退出を表示", None, toggle("p-joinleave", p.show_join_leave, t).on_click(set!(cx, |s| s.preferences.show_join_leave = !s.preferences.show_join_leave)), t))
-            .child(setting_row("他の人の既読を表示", None, toggle("p-others-rr", p.show_read_receipts, t).on_click(set!(cx, |s| s.preferences.show_read_receipts = !s.preferences.show_read_receipts)), t))
+            .child(setting_row(t!("Markdown を使う", "Use Markdown"), None, toggle("p-md", p.markdown, t).on_click(set!(cx, |s| s.preferences.markdown = !s.preferences.markdown)), t))
+            .child(setting_row(t!("絵文字の候補を表示", "Suggest emoji"), Some(t!(":smile のように入力すると候補を出します", "Shows suggestions when you type something like :smile")), toggle("p-emoji", p.emoji_suggestions, t).on_click(set!(cx, |s| s.preferences.emoji_suggestions = !s.preferences.emoji_suggestions)), t))
+            .child(setting_row(t!("リンクのプレビュー", "Link previews"), Some(t!("ホームサーバー経由で取得します", "Fetched through your homeserver")), toggle("p-links", p.link_previews, t).on_click(set!(cx, |s| s.preferences.link_previews = !s.preferences.link_previews)), t))
+            .child(setting_row(t!("GIF などを自動再生", "Autoplay GIFs and animations"), None, toggle("p-autoplay", p.autoplay_media, t).on_click(set!(cx, |s| s.preferences.autoplay_media = !s.preferences.autoplay_media)), t))
+            .child(setting_row(t!("参加・退出を表示", "Show joins and leaves"), None, toggle("p-joinleave", p.show_join_leave, t).on_click(set!(cx, |s| s.preferences.show_join_leave = !s.preferences.show_join_leave)), t))
+            .child(setting_row(t!("他の人の既読を表示", "Show others' read receipts"), None, toggle("p-others-rr", p.show_read_receipts, t).on_click(set!(cx, |s| s.preferences.show_read_receipts = !s.preferences.show_read_receipts)), t))
             .into_any_element()
     }
 
     fn settings_keyboard(&mut self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let m = if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" };
         let shortcuts: Vec<(String, &str)> = vec![
-            (format!("{m} + K"), "部屋を検索"),
-            (format!("{m} + ,"), "設定を開く"),
-            ("Enter".into(), if self.settings.preferences.ctrl_enter_to_send { "改行" } else { "送信" }),
-            ("Shift + Enter".into(), "改行"),
-            (format!("{m} + Enter"), if self.settings.preferences.ctrl_enter_to_send { "送信" } else { "改行" }),
-            ("↑（入力欄が空のとき）".into(), "直前の自分のメッセージを編集"),
-            ("Esc".into(), "返信・編集をやめる／閉じる"),
-            (format!("{m} + Q"), "終了"),
+            (format!("{m} + K"), t!("部屋を検索", "Search rooms")),
+            (format!("{m} + ,"), t!("設定を開く", "Open settings")),
+            ("Enter".into(), if self.settings.preferences.ctrl_enter_to_send { t!("改行", "New line") } else { t!("送信", "Send") }),
+            ("Shift + Enter".into(), t!("改行", "New line")),
+            (format!("{m} + Enter"), if self.settings.preferences.ctrl_enter_to_send { t!("送信", "Send") } else { t!("改行", "New line") }),
+            (t!("↑（入力欄が空のとき）", "↑ (when the composer is empty)").into(), t!("直前の自分のメッセージを編集", "Edit your last message")),
+            ("Esc".into(), t!("返信・編集をやめる／閉じる", "Cancel reply or edit / close")),
+            (format!("{m} + Q"), t!("終了", "Quit")),
         ];
         let mut sc = div().flex().flex_col();
         for (k, label) in shortcuts {
@@ -504,7 +508,7 @@ impl AppView {
             let label = a.label_ja();
             hk = hk.child(setting_row(
                 label,
-                a.is_hold().then_some("押している間だけ有効です"),
+                a.is_hold().then_some(t!("押している間だけ有効です", "Active only while held")),
                 div()
                     .flex()
                     .items_center()
@@ -528,17 +532,17 @@ impl AppView {
                                 cx.notify();
                             }))
                             .child(if capturing {
-                                "キーを押してください（Esc で中止）".to_string()
+                                t!("キーを押してください（Esc で中止）", "Press a key combination (Esc to cancel)").to_string()
                             } else {
-                                current.as_deref().map(pretty_binding).unwrap_or_else(|| "未割り当て".into())
+                                current.as_deref().map(pretty_binding).unwrap_or_else(|| t!("未割り当て", "Not assigned").into())
                             }),
                     )
-                    .child(icon_button(SharedString::from(format!("hk-clear-{}", a.key())), Icon::Close, "割り当てを解除", t).on_click(cx.listener(move |this, _, window, cx| {
+                    .child(icon_button(SharedString::from(format!("hk-clear-{}", a.key())), Icon::Close, t!("割り当てを解除", "Clear assignment"), t).on_click(cx.listener(move |this, _, window, cx| {
                         this.update_settings(window, cx, |s| {
                             s.hotkeys.bindings.insert(a.key().to_string(), None);
                         })
                     })))
-                    .child(icon_button(SharedString::from(format!("hk-reset-{}", a.key())), Icon::Refresh, "初期値に戻す", t).on_click(cx.listener(move |this, _, window, cx| {
+                    .child(icon_button(SharedString::from(format!("hk-reset-{}", a.key())), Icon::Refresh, t!("初期値に戻す", "Reset to default"), t).on_click(cx.listener(move |this, _, window, cx| {
                         this.update_settings(window, cx, |s| {
                             s.hotkeys.bindings.remove(a.key());
                         })
@@ -550,18 +554,18 @@ impl AppView {
         div()
             .flex()
             .flex_col()
-            .child(div().font_weight(FontWeight::SEMIBOLD).pb_1().child("ショートカット"))
+            .child(div().font_weight(FontWeight::SEMIBOLD).pb_1().child(t!("ショートカット", "Shortcuts")))
             .child(sc)
-            .child(div().pt_6().font_weight(FontWeight::SEMIBOLD).child("グローバルキーバインド"))
+            .child(div().pt_6().font_weight(FontWeight::SEMIBOLD).child(t!("グローバルキーバインド", "Global key bindings")))
             .child(div().text_xs().text_color(t.text_muted).pb_2().child(
-                "アプリが前面にないときも使えます。OS のホットキー登録機能を使うため、登録した組み合わせだけがアプリに届きます。キー入力全体の監視や記録はしません。",
+                t!("アプリが前面にないときも使えます。OS のホットキー登録機能を使うため、登録した組み合わせだけがアプリに届きます。キー入力全体の監視や記録はしません。", "These work even when the app is not in front. They use the OS hotkey registration, so only the combinations you register reach the app. Keyboard input as a whole is never monitored or recorded."),
             ))
-            .child(setting_row("グローバルキーバインドを使う", None, toggle("hk-enabled", self.settings.hotkeys.enabled, t).on_click(set!(cx, |s| s.hotkeys.enabled = !s.hotkeys.enabled)), t))
+            .child(setting_row(t!("グローバルキーバインドを使う", "Use global key bindings"), None, toggle("hk-enabled", self.settings.hotkeys.enabled, t).on_click(set!(cx, |s| s.hotkeys.enabled = !s.hotkeys.enabled)), t))
             .when(self.settings.hotkeys.enabled, |d| d.child(hk))
             .children(errors.into_iter().map(|e| div().flex().items_center().gap_2().pt_2().text_sm().text_color(t.danger).child(icon(Icon::Alert, px(16.), t.danger)).child(e)))
-            .child(div().pt_4().child(button("hk-reset-all", "すべて初期値に戻す", ButtonKind::Secondary, t).on_click(set!(cx, |s| s.hotkeys.bindings.clear()))))
+            .child(div().pt_4().child(button("hk-reset-all", t!("すべて初期値に戻す", "Reset all to defaults"), ButtonKind::Secondary, t).on_click(set!(cx, |s| s.hotkeys.bindings.clear()))))
             .when(cfg!(target_os = "linux"), |d| {
-                d.child(div().pt_2().text_xs().text_color(t.text_faint).child("Linux の Wayland では、グローバルキーバインドは XWayland 経由のアプリでのみ動作します。"))
+                d.child(div().pt_2().text_xs().text_color(t.text_faint).child(t!("Linux の Wayland では、グローバルキーバインドは XWayland 経由のアプリでのみ動作します。", "On Linux Wayland, global key bindings only work while an XWayland app is focused.")))
             })
             .into_any_element()
     }
@@ -573,15 +577,15 @@ impl AppView {
             .flex()
             .flex_col()
             .child(setting_row(
-                "並び順",
+                t!("並び順", "Sort order"),
                 None,
-                segmented("sort", &[(RoomSort::Recent, "最近の活動"), (RoomSort::Name, "名前")], &sb.sort, t, move |v, w, cx| {
+                segmented("sort", &[(RoomSort::Recent, t!("最近の活動", "Recent activity")), (RoomSort::Name, t!("名前", "Name"))], &sb.sort, t, move |v, w, cx| {
                     view.update(cx, |this, cx| this.update_settings(w, cx, |s| s.sidebar.sort = v))
                 }),
                 t,
             ))
-            .child(setting_row("メッセージのプレビュー", Some("部屋名の下に最新メッセージを表示します"), toggle("sb-preview", sb.show_preview, t).on_click(set!(cx, |s| s.sidebar.show_preview = !s.sidebar.show_preview)), t))
-            .child(setting_row("未読バッジ", Some("未読数を表示します"), toggle("sb-badge", sb.show_unread_badge, t).on_click(set!(cx, |s| s.sidebar.show_unread_badge = !s.sidebar.show_unread_badge)), t))
+            .child(setting_row(t!("メッセージのプレビュー", "Message preview"), Some(t!("部屋名の下に最新メッセージを表示します", "Show the latest message under the room name")), toggle("sb-preview", sb.show_preview, t).on_click(set!(cx, |s| s.sidebar.show_preview = !s.sidebar.show_preview)), t))
+            .child(setting_row(t!("未読バッジ", "Unread badge"), Some(t!("未読数を表示します", "Show the number of unread messages")), toggle("sb-badge", sb.show_unread_badge, t).on_click(set!(cx, |s| s.sidebar.show_unread_badge = !s.sidebar.show_unread_badge)), t))
             .into_any_element()
     }
 
@@ -590,7 +594,7 @@ impl AppView {
         let m = self.settings.media.clone();
         let mut mics = div().flex().flex_col().gap_1();
         if d.microphones.is_empty() {
-            mics = mics.child(div().text_sm().text_color(t.text_muted).child("マイクが見つかりません"));
+            mics = mics.child(div().text_sm().text_color(t.text_muted).child(t!("マイクが見つかりません", "No microphone found")));
         }
         for dev in &d.microphones {
             let id = dev.id.clone();
@@ -603,7 +607,7 @@ impl AppView {
         }
         let mut speakers = div().flex().flex_col().gap_1();
         if d.speakers.is_empty() {
-            speakers = speakers.child(div().text_sm().text_color(t.text_muted).child("スピーカーが見つかりません"));
+            speakers = speakers.child(div().text_sm().text_color(t.text_muted).child(t!("スピーカーが見つかりません", "No speaker found")));
         }
         for dev in &d.speakers {
             let id = dev.id.clone();
@@ -616,7 +620,7 @@ impl AppView {
         }
         let mut cams = div().flex().flex_col().gap_1();
         if d.cameras.is_empty() {
-            cams = cams.child(div().text_sm().text_color(t.text_muted).child("カメラが見つかりません"));
+            cams = cams.child(div().text_sm().text_color(t.text_muted).child(t!("カメラが見つかりません", "No camera found")));
         }
         for cam in &d.cameras {
             let idx = cam.index;
@@ -630,17 +634,17 @@ impl AppView {
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("マイク"))
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(t!("マイク", "Microphone")))
             .child(mics)
-            .child(div().pt_4().font_weight(FontWeight::SEMIBOLD).child("スピーカー"))
+            .child(div().pt_4().font_weight(FontWeight::SEMIBOLD).child(t!("スピーカー", "Speaker")))
             .child(speakers)
-            .child(div().pt_4().font_weight(FontWeight::SEMIBOLD).child("カメラ"))
+            .child(div().pt_4().font_weight(FontWeight::SEMIBOLD).child(t!("カメラ", "Camera")))
             .child(cams)
-            .child(div().pt_4().child(setting_row("ノイズ抑制", None, toggle("ns", m.noise_suppression, t).on_click(set!(cx, |s| s.media.noise_suppression = !s.media.noise_suppression)), t)))
-            .child(setting_row("エコーキャンセル", None, toggle("ec", m.echo_cancellation, t).on_click(set!(cx, |s| s.media.echo_cancellation = !s.media.echo_cancellation)), t))
-            .child(div().pt_2().child(button("refresh-devices", "デバイスを再検出", ButtonKind::Ghost, t).on_click(cx.listener(|this, _, _, _| this.call_cmd(CallCommand::RefreshDevices)))))
+            .child(div().pt_4().child(setting_row(t!("ノイズ抑制", "Noise suppression"), None, toggle("ns", m.noise_suppression, t).on_click(set!(cx, |s| s.media.noise_suppression = !s.media.noise_suppression)), t)))
+            .child(setting_row(t!("エコーキャンセル", "Echo cancellation"), None, toggle("ec", m.echo_cancellation, t).on_click(set!(cx, |s| s.media.echo_cancellation = !s.media.echo_cancellation)), t))
+            .child(div().pt_2().child(button("refresh-devices", t!("デバイスを再検出", "Detect devices again"), ButtonKind::Ghost, t).on_click(cx.listener(|this, _, _, _| this.call_cmd(CallCommand::RefreshDevices)))))
             .when(cfg!(target_os = "macos"), |d| {
-                d.child(div().pt_2().text_xs().text_color(t.text_faint).child("macOS では「システム設定 → プライバシーとセキュリティ」でマイク・カメラ・画面収録を plkj に許可してください。"))
+                d.child(div().pt_2().text_xs().text_color(t.text_faint).child(t!("macOS では「システム設定 → プライバシーとセキュリティ」でマイク・カメラ・画面収録を plkj に許可してください。", "On macOS, allow plkj to use the microphone, camera and screen recording in System Settings → Privacy & Security.")))
             })
             .into_any_element()
     }
@@ -648,14 +652,14 @@ impl AppView {
     fn settings_security(&mut self, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let mut list = div().flex().flex_col();
         if self.ignored.is_empty() {
-            list = list.child(div().py_2().text_sm().text_color(t.text_muted).child("無視しているユーザーはいません"));
+            list = list.child(div().py_2().text_sm().text_color(t.text_muted).child(t!("無視しているユーザーはいません", "You are not ignoring anyone")));
         }
         for u in self.ignored.clone() {
             let u2 = u.clone();
             list = list.child(setting_row(
                 &u,
                 None,
-                button(SharedString::from(format!("unignore-{u}")), "無視をやめる", ButtonKind::Secondary, t).on_click(cx.listener(move |this, _, _, _| {
+                button(SharedString::from(format!("unignore-{u}")), t!("無視をやめる", "Stop ignoring"), ButtonKind::Secondary, t).on_click(cx.listener(move |this, _, _, _| {
                     this.core.send(Command::UnignoreUser(u2.clone()));
                     this.core.send(Command::LoadIgnoredUsers);
                 })),
@@ -665,12 +669,12 @@ impl AppView {
         div()
             .flex()
             .flex_col()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child("無視しているユーザー"))
-            .child(div().text_xs().text_color(t.text_muted).pb_2().child("無視したユーザーのメッセージや招待は表示されません。メンバーのメニューから追加できます。"))
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(t!("無視しているユーザー", "Ignored users")))
+            .child(div().text_xs().text_color(t.text_muted).pb_2().child(t!("無視したユーザーのメッセージや招待は表示されません。メンバーのメニューから追加できます。", "Messages and invites from ignored users are hidden. Add users from the member menu.")))
             .child(list)
-            .child(div().pt_6().font_weight(FontWeight::SEMIBOLD).child("プライバシー"))
+            .child(div().pt_6().font_weight(FontWeight::SEMIBOLD).child(t!("プライバシー", "Privacy")))
             .child(div().pt_1().text_sm().text_color(t.text_muted).child(
-                "plkj はクラッシュレポートや利用状況の情報を送信しません。メッセージ内の外部画像は自動で読み込みません。アクセストークンと暗号化キーは OS の保管庫にのみ保存します。",
+                t!("plkj はクラッシュレポートや利用状況の情報を送信しません。メッセージ内の外部画像は自動で読み込みません。アクセストークンと暗号化キーは OS の保管庫にのみ保存します。", "plkj does not send crash reports or usage data. External images in messages are never loaded automatically. Access tokens and encryption keys are stored only in the OS keychain."),
             ))
             .into_any_element()
     }
@@ -689,56 +693,56 @@ impl AppView {
                 .child(div().flex().flex_col().flex_1().child(div().child(label.to_string())).child(div().text_xs().text_color(t.text_muted).child(desc)))
         };
         let Some(e) = e else {
-            return div().text_sm().text_color(t.text_muted).child("読み込み中…").into_any_element();
+            return div().text_sm().text_color(t.text_muted).child(t!("読み込み中…", "Loading…")).into_any_element();
         };
         let recovery_ok = e.recovery == RecoveryStatus::Enabled;
         let backup_ok = e.backup == BackupStatus::Enabled;
         let backup_text = match e.backup {
-            BackupStatus::Enabled => "有効：新しい鍵はサーバーに暗号化して保存されます",
-            BackupStatus::Disabled => "無効",
-            BackupStatus::Enabling | BackupStatus::Creating => "有効化しています…",
-            BackupStatus::Downloading => "鍵をダウンロードしています…",
-            BackupStatus::Resuming => "再開しています…",
-            BackupStatus::Disabling => "無効化しています…",
-            BackupStatus::Unknown => "不明",
+            BackupStatus::Enabled => t!("有効：新しい鍵はサーバーに暗号化して保存されます", "On: new keys are stored encrypted on the server"),
+            BackupStatus::Disabled => t!("無効", "Off"),
+            BackupStatus::Enabling | BackupStatus::Creating => t!("有効化しています…", "Turning on…"),
+            BackupStatus::Downloading => t!("鍵をダウンロードしています…", "Downloading keys…"),
+            BackupStatus::Resuming => t!("再開しています…", "Resuming…"),
+            BackupStatus::Disabling => t!("無効化しています…", "Turning off…"),
+            BackupStatus::Unknown => t!("不明", "Unknown"),
         };
         let recovery_text = match e.recovery {
-            RecoveryStatus::Enabled => "設定済み",
-            RecoveryStatus::Disabled => "未設定：デバイスを全部失うと過去のメッセージを読めなくなります",
-            RecoveryStatus::Incomplete => "不完全：このデバイスで復元が必要です",
-            RecoveryStatus::Unknown => "確認中…",
+            RecoveryStatus::Enabled => t!("設定済み", "Set up"),
+            RecoveryStatus::Disabled => t!("未設定：デバイスを全部失うと過去のメッセージを読めなくなります", "Not set up: if you lose all your devices you will not be able to read past messages"),
+            RecoveryStatus::Incomplete => t!("不完全：このデバイスで復元が必要です", "Incomplete: restore is needed on this device"),
+            RecoveryStatus::Unknown => t!("確認中…", "Checking…"),
         };
         div()
             .flex()
             .flex_col()
-            .child(status_line(e.device_verified, "このデバイス", if e.device_verified { "認証済み".into() } else { "未認証".into() }))
-            .child(status_line(e.cross_signing_ready, "クロス署名", if e.cross_signing_ready { "準備完了".into() } else { "未設定".into() }))
-            .child(status_line(recovery_ok, "リカバリー", recovery_text.into()))
-            .child(status_line(backup_ok, "鍵のバックアップ", backup_text.into()))
+            .child(status_line(e.device_verified, t!("このデバイス", "This device"), if e.device_verified { t!("認証済み", "Verified").into() } else { t!("未認証", "Not verified").into() }))
+            .child(status_line(e.cross_signing_ready, t!("クロス署名", "Cross-signing"), if e.cross_signing_ready { t!("準備完了", "Ready").into() } else { t!("未設定", "Not set up").into() }))
+            .child(status_line(recovery_ok, t!("リカバリー", "Recovery"), recovery_text.into()))
+            .child(status_line(backup_ok, t!("鍵のバックアップ", "Key backup"), backup_text.into()))
             .child(
                 div()
                     .flex()
                     .flex_wrap()
                     .gap_2()
                     .pt_4()
-                    .when(!e.device_verified, |d| d.child(button("enc-verify", "このデバイスを認証", ButtonKind::Primary, t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::VerifyThisDevice, window, cx)))))
+                    .when(!e.device_verified, |d| d.child(button("enc-verify", t!("このデバイスを認証", "Verify this device"), ButtonKind::Primary, t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::VerifyThisDevice, window, cx)))))
                     .when(e.recovery == RecoveryStatus::Incomplete || !e.device_verified, |d| {
-                        d.child(button("enc-recover", "リカバリーキーで復元", ButtonKind::Secondary, t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::Recover, window, cx))))
+                        d.child(button("enc-recover", t!("リカバリーキーで復元", "Restore with recovery key"), ButtonKind::Secondary, t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::Recover, window, cx))))
                     })
                     .when(e.recovery == RecoveryStatus::Disabled, |d| {
-                        d.child(button("enc-enable", "リカバリーを設定", ButtonKind::Primary, t).on_click(cx.listener(|this, _, _, _| this.core.send(Command::EnableRecovery))))
+                        d.child(button("enc-enable", t!("リカバリーを設定", "Set up recovery"), ButtonKind::Primary, t).on_click(cx.listener(|this, _, _, _| this.core.send(Command::EnableRecovery))))
                     })
                     .when(recovery_ok, |d| {
-                        d.child(button("enc-regen", "リカバリーキーを再生成して表示", ButtonKind::Secondary, t).on_click(cx.listener(|this, _, _, _| this.core.send(Command::ResetRecoveryKey))))
+                        d.child(button("enc-regen", t!("リカバリーキーを再生成して表示", "Generate and show a new recovery key"), ButtonKind::Secondary, t).on_click(cx.listener(|this, _, _, _| this.core.send(Command::ResetRecoveryKey))))
                     })
-                    .child(button("enc-refresh", "状態を更新", ButtonKind::Ghost, t).on_click(cx.listener(|this, _, _, _| this.core.send(Command::RefreshEncryptionStatus)))),
+                    .child(button("enc-refresh", t!("状態を更新", "Refresh status"), ButtonKind::Ghost, t).on_click(cx.listener(|this, _, _, _| this.core.send(Command::RefreshEncryptionStatus)))),
             )
-            .child(div().pt_2().text_xs().text_color(t.text_faint).child("リカバリーキーは表示した時だけ画面に出ます。plkj はリカバリーキーを保存しません。安全な場所に控えてください。"))
-            .child(div().pt_8().font_weight(FontWeight::SEMIBOLD).text_color(t.danger).child("暗号化のアイデンティティーをリセット"))
+            .child(div().pt_2().text_xs().text_color(t.text_faint).child(t!("リカバリーキーは表示した時だけ画面に出ます。plkj はリカバリーキーを保存しません。安全な場所に控えてください。", "The recovery key is only shown on screen when generated. plkj never saves it. Keep it somewhere safe.")))
+            .child(div().pt_8().font_weight(FontWeight::SEMIBOLD).text_color(t.danger).child(t!("暗号化のアイデンティティーをリセット", "Reset encryption identity")))
             .child(div().pt_1().text_sm().text_color(t.text_muted).child(
-                "他のデバイスもリカバリーキーも無い場合の最終手段です。認証済みの相手やデバイスとの信頼関係が失われ、過去の暗号化メッセージを読めなくなることがあります。",
+                t!("他のデバイスもリカバリーキーも無い場合の最終手段です。認証済みの相手やデバイスとの信頼関係が失われ、過去の暗号化メッセージを読めなくなることがあります。", "Last resort when you have no other device and no recovery key. Trust with verified contacts and devices is lost, and you may not be able to read past encrypted messages."),
             ))
-            .child(div().pt_2().child(button("enc-reset", "リセット…", ButtonKind::Danger, t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::ResetIdentity, window, cx)))))
+            .child(div().pt_2().child(button("enc-reset", t!("リセット…", "Reset…"), ButtonKind::Danger, t).on_click(cx.listener(|this, _, window, cx| this.open_modal(Modal::ResetIdentity, window, cx)))))
             .into_any_element()
     }
 
@@ -746,28 +750,28 @@ impl AppView {
         let hs = self.account.as_ref().map(|a| a.homeserver.clone()).unwrap_or_default();
         let user = self.account.as_ref().map(|a| a.user_id.clone()).unwrap_or_default();
         let device = self.account.as_ref().map(|a| a.device_id.clone()).unwrap_or_default();
-        let info = format!("plkj {}\nホームサーバー: {hs}\nユーザー: {user}\nデバイス: {device}", env!("CARGO_PKG_VERSION"));
+        let info = tf!("plkj {}\nホームサーバー: {hs}\nユーザー: {user}\nデバイス: {device}", "plkj {}\nHomeserver: {hs}\nUser: {user}\nDevice: {device}", env!("CARGO_PKG_VERSION"));
         div()
             .flex()
             .flex_col()
-            .child(div().flex().items_center().gap_3().pb_4().child(crate::login::logo_mark(px(48.), t)).child(div().flex().flex_col().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("plkj")).child(div().text_sm().text_color(t.text_muted).child(format!("バージョン {}", env!("CARGO_PKG_VERSION"))))))
-            .child(setting_row("ホームサーバー", None, div().text_sm().text_color(t.text_muted).child(hs), t))
-            .child(setting_row("ユーザー ID", None, div().text_sm().text_color(t.text_muted).child(user), t))
-            .child(setting_row("デバイス ID", None, div().text_sm().text_color(t.text_muted).child(device), t))
-            .child(setting_row("データの保存場所", Some("暗号化されたローカルデータベースと設定"), div().text_xs().text_color(t.text_muted).max_w(px(360.)).child(self.dirs.data.display().to_string()), t))
+            .child(div().flex().items_center().gap_3().pb_4().child(crate::login::logo_mark(px(48.), t)).child(div().flex().flex_col().child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("plkj")).child(div().text_sm().text_color(t.text_muted).child(tf!("バージョン {}", "Version {}", env!("CARGO_PKG_VERSION"))))))
+            .child(setting_row(t!("ホームサーバー", "Homeserver"), None, div().text_sm().text_color(t.text_muted).child(hs), t))
+            .child(setting_row(t!("ユーザー ID", "User ID"), None, div().text_sm().text_color(t.text_muted).child(user), t))
+            .child(setting_row(t!("デバイス ID", "Device ID"), None, div().text_sm().text_color(t.text_muted).child(device), t))
+            .child(setting_row(t!("データの保存場所", "Data folder"), Some(t!("暗号化されたローカルデータベースと設定", "Encrypted local database and settings")), div().text_xs().text_color(t.text_muted).max_w(px(360.)).child(self.dirs.data.display().to_string()), t))
             .child(setting_row(
-                "情報をコピー",
-                Some("問い合わせのときに使えます（トークンや鍵は含みません）"),
-                button("copy-info", "コピー", ButtonKind::Secondary, t).on_click(cx.listener(move |this, _, _, cx| {
+                t!("情報をコピー", "Copy info"),
+                Some(t!("問い合わせのときに使えます（トークンや鍵は含みません）", "Useful when asking for help (no tokens or keys included)")),
+                button("copy-info", t!("コピー", "Copy"), ButtonKind::Secondary, t).on_click(cx.listener(move |this, _, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(info.clone()));
-                    this.toast("コピーしました", false, cx);
+                    this.toast(t!("コピーしました", "Copied"), false, cx);
                 })),
                 t,
             ))
             .child(setting_row(
-                "キャッシュを消去",
-                Some("画像などのキャッシュを消して再同期します。メッセージや鍵は消えません。"),
-                button("clear-cache", "消去", ButtonKind::Secondary, t).on_click(cx.listener(|this, _, _, cx| {
+                t!("キャッシュを消去", "Clear cache"),
+                Some(t!("画像などのキャッシュを消して再同期します。メッセージや鍵は消えません。", "Clears cached images and the like, then syncs again. Messages and keys are kept.")),
+                button("clear-cache", t!("消去", "Clear"), ButtonKind::Secondary, t).on_click(cx.listener(|this, _, _, cx| {
                     this.media.clear();
                     this.core.send(Command::ClearCache);
                     cx.notify();

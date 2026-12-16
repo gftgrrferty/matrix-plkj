@@ -12,6 +12,7 @@ name = "plkj"
 path = "src/main.rs"
 
 [dependencies]
+plkj-i18n.workspace = true
 plkj-core.workspace = true
 plkj-call.workspace = true
 plkj-hotkeys.workspace = true

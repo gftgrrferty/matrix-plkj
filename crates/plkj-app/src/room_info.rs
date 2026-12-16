@@ -1,5 +1,6 @@
 //! 部屋情報（右パネル）：大きなアバター、部屋名、エイリアス、トピック、暗号化バッジ、メンバー一覧。
 
+use plkj_i18n::{t, tf};
 use gpui::{ClipboardItem, Context, FontWeight, IntoElement, SharedString, Window, div, prelude::*, px};
 use plkj_core::{model::*, settings::RoomNotifyMode};
 
@@ -12,8 +13,8 @@ use crate::{
 
 pub fn power_label(level: i64) -> Option<&'static str> {
     match level {
-        l if l >= 100 => Some("管理者"),
-        l if l >= 50 => Some("モデレーター"),
+        l if l >= 100 => Some(t!("管理者", "Admin")),
+        l if l >= 50 => Some(t!("モデレーター", "Moderator")),
         _ => None,
     }
 }
@@ -63,12 +64,12 @@ impl AppView {
                                 .child(div().text_sm().truncate().child(m.display_name.clone()))
                                 .child(div().text_xs().text_color(t.text_faint).truncate().child(m.user_id.clone())),
                         )
-                        .when(m.membership == Membership::Invited, |d| d.child(div().text_xs().text_color(t.text_muted).child("招待中")))
+                        .when(m.membership == Membership::Invited, |d| d.child(div().text_xs().text_color(t.text_muted).child(t!("招待中", "Invited"))))
                         .when_some(power_label(m.power_level), |d, l| d.child(div().text_xs().px_1p5().rounded_sm().bg(t.surface).text_color(t.text_muted).child(l))),
                 );
             }
         } else {
-            members = members.child(div().p_2().text_sm().text_color(t.text_muted).child("読み込み中…"));
+            members = members.child(div().p_2().text_sm().text_color(t.text_muted).child(t!("読み込み中…", "Loading…")));
         }
 
         let pinned = d.as_ref().map(|d| d.pinned.clone()).unwrap_or_default();
@@ -95,8 +96,8 @@ impl AppView {
                     .px_4()
                     .border_b_1()
                     .border_color(t.border)
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("部屋の情報"))
-                    .child(icon_button("close-info", Icon::Close, "閉じる", t).on_click(cx.listener(|this, _, _, cx| {
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(t!("部屋の情報", "Room info")))
+                    .child(icon_button("close-info", Icon::Close, t!("閉じる", "Close"), t).on_click(cx.listener(|this, _, _, cx| {
                         this.show_info = false;
                         cx.notify();
                     }))),
@@ -131,7 +132,7 @@ impl AppView {
                                     .bg(if encrypted { t.success.opacity(0.15) } else { t.warning.opacity(0.15) })
                                     .text_color(if encrypted { t.success } else { t.warning })
                                     .child(icon(if encrypted { Icon::Lock } else { Icon::Alert }, px(12.), if encrypted { t.success } else { t.warning }))
-                                    .child(if encrypted { "エンドツーエンド暗号化" } else { "暗号化されていません" }),
+                                    .child(if encrypted { t!("エンドツーエンド暗号化", "End-to-end encryption") } else { t!("暗号化されていません", "Not encrypted") }),
                             )
                             .when_some(topic, |d, tp| d.child(div().text_sm().text_color(t.text_muted).text_center().child(tp))),
                     )
@@ -143,19 +144,19 @@ impl AppView {
                             .gap_2()
                             .when(can_invite, |d| {
                                 let rid = rid.clone();
-                                d.child(info_action("info-invite", Icon::UserPlus, "招待", t).on_click(cx.listener(move |this, _, window, cx| this.open_modal(Modal::Invite(rid.clone()), window, cx))))
+                                d.child(info_action("info-invite", Icon::UserPlus, t!("招待", "Invite"), t).on_click(cx.listener(move |this, _, window, cx| this.open_modal(Modal::Invite(rid.clone()), window, cx))))
                             })
-                            .child(info_action("info-link", Icon::Link, "リンクをコピー", t).on_click(cx.listener(move |this, _, _, cx| {
+                            .child(info_action("info-link", Icon::Link, t!("リンクをコピー", "Copy link"), t).on_click(cx.listener(move |this, _, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(format!("https://matrix.to/#/{link}")));
-                                this.toast("リンクをコピーしました", false, cx);
+                                this.toast(t!("リンクをコピーしました", "Link copied"), false, cx);
                             })))
                             .child({
                                 let rid = rid.clone();
-                                info_action("info-call", Icon::Phone, "通話", t).on_click(cx.listener(move |this, _, _, cx| this.start_call(rid.clone(), false, cx)))
+                                info_action("info-call", Icon::Phone, t!("通話", "Call"), t).on_click(cx.listener(move |this, _, _, cx| this.start_call(rid.clone(), false, cx)))
                             })
                             .child({
                                 let rid = rid.clone();
-                                info_action("info-leave", Icon::DoorExit, "退出", t).on_click(cx.listener(move |this, _, window, cx| this.open_modal(Modal::ConfirmLeave(rid.clone()), window, cx)))
+                                info_action("info-leave", Icon::DoorExit, t!("退出", "Leave"), t).on_click(cx.listener(move |this, _, window, cx| this.open_modal(Modal::ConfirmLeave(rid.clone()), window, cx)))
                             }),
                     )
                     .child(
@@ -163,13 +164,13 @@ impl AppView {
                             .flex()
                             .flex_col()
                             .gap_2()
-                            .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(t.text_muted).child("この部屋の通知"))
+                            .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(t.text_muted).child(t!("この部屋の通知", "Notifications for this room")))
                             .child({
                                 let rid = rid.clone();
                                 let view = cx.entity();
                                 widgets::segmented(
                                     "room-notify",
-                                    &[(RoomNotifyMode::Default, "既定"), (RoomNotifyMode::All, "すべて"), (RoomNotifyMode::MentionsOnly, "メンション"), (RoomNotifyMode::Mute, "ミュート")],
+                                    &[(RoomNotifyMode::Default, t!("既定", "Default")), (RoomNotifyMode::All, t!("すべて", "All")), (RoomNotifyMode::MentionsOnly, t!("メンション", "Mentions")), (RoomNotifyMode::Mute, t!("ミュート", "Mute"))],
                                     &notify_mode,
                                     t,
                                     move |mode, window, cx| {
@@ -189,7 +190,7 @@ impl AppView {
                     )
                     .when(!pinned.is_empty(), |d| {
                         let snap = self.timelines.get(&room.room_id).cloned();
-                        let mut col = div().flex().flex_col().gap_1().child(div().flex().items_center().gap_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(t.text_muted).child(icon(Icon::Pin, px(12.), t.text_muted)).child(format!("ピン留め（{}）", pinned.len())));
+                        let mut col = div().flex().flex_col().gap_1().child(div().flex().items_center().gap_1().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(t.text_muted).child(icon(Icon::Pin, px(12.), t.text_muted)).child(tf!("ピン留め（{}）", "Pinned ({})", pinned.len())));
                         for eid in pinned.iter().rev().take(5) {
                             let text = snap
                                 .as_ref()
@@ -197,7 +198,7 @@ impl AppView {
                                     TimelineEntry::Message(m) if m.event_id.as_deref() == Some(eid.as_str()) => Some(format!("{}: {}", m.sender_name, m.plain_body)),
                                     _ => None,
                                 }))
-                                .unwrap_or_else(|| "（読み込まれていないメッセージ）".into());
+                                .unwrap_or_else(|| t!("（読み込まれていないメッセージ）", "(message not loaded)").into());
                             col = col.child(div().px_2().py_1().rounded_md().bg(t.surface).text_xs().line_clamp(2).child(text));
                         }
                         d.child(col)
@@ -207,7 +208,7 @@ impl AppView {
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(t.text_muted).child(format!("メンバー（{joined}）")))
+                            .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(t.text_muted).child(tf!("メンバー（{joined}）", "Members ({joined})")))
                             .child(members),
                     ),
             )

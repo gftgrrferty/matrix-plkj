@@ -6377,6 +6377,7 @@ dependencies = [
  "plkj-call",
  "plkj-core",
  "plkj-hotkeys",
+ "plkj-i18n",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -6398,6 +6399,7 @@ dependencies = [
  "matrix-sdk",
  "matrix-sdk-base",
  "nokhwa",
+ "plkj-i18n",
  "rand 0.9.5",
  "reqwest 0.12.28",
  "serde",
@@ -6429,6 +6431,7 @@ dependencies = [
  "matrix-sdk-ui",
  "mime",
  "mime_guess",
+ "plkj-i18n",
  "rand 0.9.5",
  "regex",
  "serde",
@@ -6447,10 +6450,15 @@ version = "0.1.0"
 dependencies = [
  "async-channel",
  "global-hotkey",
+ "plkj-i18n",
  "serde",
  "thiserror 2.0.21",
  "tracing",
 ]
+
+[[package]]
+name = "plkj-i18n"
+version = "0.1.0"
 
 [[package]]
 name = "png"

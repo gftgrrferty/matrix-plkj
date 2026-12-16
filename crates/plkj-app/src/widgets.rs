@@ -1,5 +1,6 @@
 //! 共通の小さな部品（アイコン、ボタン、アバター、トグルなど）。
 
+use plkj_i18n::{t};
 use std::sync::Arc;
 
 use gpui::{
@@ -313,13 +314,13 @@ pub fn format_date(ms: u64) -> String {
     let today = Local::now().date_naive();
     let d = dt.date_naive();
     if d == today {
-        "今日".into()
+        t!("今日", "Today").into()
     } else if Some(d) == today.pred_opt() {
-        "昨日".into()
+        t!("昨日", "Yesterday").into()
     } else if d.year() == today.year() {
-        dt.format("%-m月%-d日").to_string()
+        dt.format(t!("%-m月%-d日", "%b %-d")).to_string()
     } else {
-        dt.format("%Y年%-m月%-d日").to_string()
+        dt.format(t!("%Y年%-m月%-d日", "%b %-d, %Y")).to_string()
     }
 }
 

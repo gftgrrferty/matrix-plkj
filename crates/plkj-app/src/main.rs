@@ -2,6 +2,7 @@
 
 #![cfg_attr(all(target_os = "windows", not(debug_assertions)), windows_subsystem = "windows")]
 
+use plkj_i18n::{tf};
 mod app;
 mod call_view;
 mod emoji;
@@ -46,17 +47,20 @@ fn fatal(msg: &str) -> ! {
 
 fn main() {
     init_logging();
-    let dirs = AppDirs::new().unwrap_or_else(|e| fatal(&format!("データフォルダを用意できません: {e}")));
+    let dirs = AppDirs::new().unwrap_or_else(|e| fatal(&tf!("データフォルダを用意できません: {e}", "Cannot prepare the data folder: {e}")));
     let settings = Settings::load(&dirs.settings_file());
+    plkj_i18n::set_english(settings.language == plkj_core::settings::Language::English);
     // OS の保管庫が使えないときは平文に落とさず終了する
     let secrets: Arc<dyn SecretStore> = match KeyringStore::new() {
         Ok(s) => Arc::new(s),
-        Err(e) => fatal(&format!(
+        Err(e) => fatal(&tf!(
             "OS の資格情報保管庫が使えません（macOS: キーチェーン / Windows: 資格情報マネージャー / Linux: Secret Service）。\
-             平文での保存はしないため起動を中止します: {e}"
+             平文での保存はしないため起動を中止します: {e}",
+            "The OS credential store is not available (macOS: Keychain / Windows: Credential Manager / Linux: Secret Service). \
+             plkj does not store secrets in plain text, so it will not start: {e}"
         )),
     };
-    let core = plkj_core::service::start(dirs.clone(), secrets, settings.clone()).unwrap_or_else(|e| fatal(&format!("起動に失敗しました: {e}")));
+    let core = plkj_core::service::start(dirs.clone(), secrets, settings.clone()).unwrap_or_else(|e| fatal(&tf!("起動に失敗しました: {e}", "Failed to start: {e}")));
 
     gpui_platform::application().with_assets(icons::Assets).run(move |cx| {
         theme::init_fonts(cx);
@@ -80,7 +84,7 @@ fn main() {
                 tracing::info!("ウィンドウを開きました");
                 let _ = cx.update(|cx| install_notification_handler(window, cx));
             }
-            Err(e) => fatal(&format!("ウィンドウを開けません: {e}")),
+            Err(e) => fatal(&tf!("ウィンドウを開けません: {e}", "Cannot open the window: {e}")),
         })
         .detach();
         cx.on_window_closed(|cx, _| {

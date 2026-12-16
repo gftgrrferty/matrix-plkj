@@ -1,5 +1,6 @@
 //! matrix-sdk-ui のタイムライン項目をUI用モデルへ変換する。
 
+use plkj_i18n::{t, tf};
 use matrix_sdk::ruma::{
     events::room::{MediaSource, message::MessageType},
     MilliSecondsSinceUnixEpoch,
@@ -104,13 +105,14 @@ pub fn content_summary(content: &TimelineItemContent) -> Option<String> {
     match content {
         TimelineItemContent::MsgLike(m) => Some(match &m.kind {
             MsgLikeKind::Message(msg) => message_body(msg.msgtype()).1,
-            MsgLikeKind::Sticker(s) => format!("[スタンプ] {}", s.content().body),
-            MsgLikeKind::Poll(p) => format!("[投票] {}", p.fallback_text().unwrap_or_default()),
-            MsgLikeKind::Redacted => "メッセージは削除されました".into(),
-            MsgLikeKind::UnableToDecrypt(_) => "🔒 復号できないメッセージ".into(),
+            MsgLikeKind::Sticker(s) => tf!("[スタンプ] {}", "[Sticker] {}", s.content().body),
+            MsgLikeKind::Poll(p) => tf!("[投票] {}", "[Poll] {}", p.fallback_text().unwrap_or_default()),
+            MsgLikeKind::Redacted => t!("メッセージは削除されました", "Message deleted").into(),
+            MsgLikeKind::UnableToDecrypt(_) => t!("🔒 復号できないメッセージ", "🔒 Unable to decrypt message").into(),
             MsgLikeKind::Other(_) => return None,
             MsgLikeKind::LiveLocation(_) => return None,
         }),
+        TimelineItemContent::CallInvite | TimelineItemContent::RtcNotification { .. } => Some(t!("通話を開始しました", "Started a call").into()),
         _ => None,
     }
 }
@@ -119,16 +121,16 @@ fn membership_text(name: &str, change: Option<&MembershipChange>) -> Option<Stri
     use MembershipChange as M;
     let c = change?;
     Some(match c {
-        M::Joined => format!("{name} が参加しました"),
-        M::Left => format!("{name} が退出しました"),
-        M::Banned | M::KickedAndBanned => format!("{name} がBANされました"),
-        M::Unbanned => format!("{name} のBANが解除されました"),
-        M::Kicked => format!("{name} がキックされました"),
-        M::Invited => format!("{name} が招待されました"),
-        M::InvitationAccepted => format!("{name} が招待を受諾しました"),
-        M::InvitationRejected => format!("{name} が招待を拒否しました"),
-        M::InvitationRevoked => format!("{name} への招待が取り消されました"),
-        M::Knocked => format!("{name} が参加をリクエストしました"),
+        M::Joined => tf!("{name} が参加しました", "{name} joined"),
+        M::Left => tf!("{name} が退出しました", "{name} left"),
+        M::Banned | M::KickedAndBanned => tf!("{name} がBANされました", "{name} was banned"),
+        M::Unbanned => tf!("{name} のBANが解除されました", "{name} was unbanned"),
+        M::Kicked => tf!("{name} がキックされました", "{name} was kicked"),
+        M::Invited => tf!("{name} が招待されました", "{name} was invited"),
+        M::InvitationAccepted => tf!("{name} が招待を受諾しました", "{name} accepted the invite"),
+        M::InvitationRejected => tf!("{name} が招待を拒否しました", "{name} declined the invite"),
+        M::InvitationRevoked => tf!("{name} への招待が取り消されました", "{name}'s invite was revoked"),
+        M::Knocked => tf!("{name} が参加をリクエストしました", "{name} asked to join"),
         _ => return None,
     })
 }
@@ -164,7 +166,7 @@ fn convert_event(id: String, ev: &EventTimelineItem, ctx: &ConvertCtx<'_>) -> Op
                     let c = s.content();
                     (
                         MessageBody::Sticker { body: c.body.clone(), media: media_ref_from_sticker(c) },
-                        format!("[スタンプ] {}", c.body),
+                        tf!("[スタンプ] {}", "[Sticker] {}", c.body),
                     )
                 }
                 MsgLikeKind::Poll(p) => {
@@ -218,8 +220,8 @@ fn convert_event(id: String, ev: &EventTimelineItem, ctx: &ConvertCtx<'_>) -> Op
             let shield_warning = {
                 use matrix_sdk_ui::timeline::TimelineEventShieldState as S;
                 match ev.get_shield(false) {
-                    S::Red { .. } => Some("未認証のデバイスから送信されました".to_string()),
-                    S::Grey { .. } => Some("このメッセージの真正性を確認できません".to_string()),
+                    S::Red { .. } => Some(t!("未認証のデバイスから送信されました", "Sent from an unverified device").to_string()),
+                    S::Grey { .. } => Some(t!("このメッセージの真正性を確認できません", "The authenticity of this message cannot be confirmed").to_string()),
                     _ => None,
                 }
             };
@@ -257,13 +259,13 @@ fn convert_event(id: String, ev: &EventTimelineItem, ctx: &ConvertCtx<'_>) -> Op
         TimelineItemContent::ProfileChange(p) => {
             let text = if let Some(dn) = p.displayname_change() {
                 match (&dn.old, &dn.new) {
-                    (Some(o), Some(n)) => format!("{o} が表示名を {n} に変更しました"),
-                    (None, Some(n)) => format!("{} が表示名を {n} に設定しました", p.user_id()),
-                    (Some(o), None) => format!("{o} が表示名を削除しました"),
+                    (Some(o), Some(n)) => tf!("{o} が表示名を {n} に変更しました", "{o} changed their display name to {n}"),
+                    (None, Some(n)) => tf!("{} が表示名を {n} に設定しました", "{} set their display name to {n}", p.user_id()),
+                    (Some(o), None) => tf!("{o} が表示名を削除しました", "{o} removed their display name"),
                     _ => return None,
                 }
             } else if p.avatar_url_change().is_some() {
-                format!("{name} がアバターを変更しました")
+                tf!("{name} がアバターを変更しました", "{name} changed their avatar")
             } else {
                 return None;
             };
@@ -272,12 +274,12 @@ fn convert_event(id: String, ev: &EventTimelineItem, ctx: &ConvertCtx<'_>) -> Op
         TimelineItemContent::OtherState(s) => {
             use matrix_sdk_ui::timeline::AnyOtherStateEventContentChange as C;
             let text = match s.content() {
-                C::RoomName(_) => format!("{name} がルーム名を変更しました"),
-                C::RoomTopic(_) => format!("{name} がトピックを変更しました"),
-                C::RoomAvatar(_) => format!("{name} がルームのアバターを変更しました"),
-                C::RoomEncryption(_) => "このルームはエンドツーエンド暗号化されています".to_string(),
-                C::RoomCreate(_) => format!("{name} がルームを作成しました"),
-                C::RoomPinnedEvents(_) => format!("{name} がピン留めを変更しました"),
+                C::RoomName(_) => tf!("{name} がルーム名を変更しました", "{name} changed the room name"),
+                C::RoomTopic(_) => tf!("{name} がトピックを変更しました", "{name} changed the topic"),
+                C::RoomAvatar(_) => tf!("{name} がルームのアバターを変更しました", "{name} changed the room avatar"),
+                C::RoomEncryption(_) => t!("このルームはエンドツーエンド暗号化されています", "This room is end-to-end encrypted").to_string(),
+                C::RoomCreate(_) => tf!("{name} がルームを作成しました", "{name} created the room"),
+                C::RoomPinnedEvents(_) => tf!("{name} がピン留めを変更しました", "{name} changed the pinned messages"),
                 _ => return None,
             };
             Some(TimelineEntry::State { id, text, timestamp, is_membership: false })

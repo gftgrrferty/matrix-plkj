@@ -1,5 +1,6 @@
 //! アプリ全体の状態とイベント処理。画面ごとの描画は各モジュールの `impl AppView` にある。
 
+use plkj_i18n::{t, tf};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -265,19 +266,21 @@ fn new_input(cx: &mut Context<AppView>, placeholder: &str) -> Entity<TextInput> 
 
 impl AppView {
     pub fn new(core: CoreHandle, settings: Settings, dirs: AppDirs, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // 文言を作る前に表示言語を決める
+        plkj_i18n::set_english(settings.language == plkj_core::settings::Language::English);
         let inputs = Inputs {
             login_hs: new_input(cx, "matrix.example.com"),
-            login_user: new_input(cx, "ユーザー名 または @user:example.com"),
-            login_pass: cx.new(|cx| TextInput::new(cx, "パスワード").masked()),
-            search: new_input(cx, "検索"),
-            composer: cx.new(|cx| TextInput::new(cx, "メッセージを送信…").multiline()),
+            login_user: new_input(cx, t!("ユーザー名 または @user:example.com", "Username or @user:example.com")),
+            login_pass: cx.new(|cx| TextInput::new(cx, t!("パスワード", "Password")).masked()),
+            search: new_input(cx, t!("検索", "Search")),
+            composer: cx.new(|cx| TextInput::new(cx, t!("メッセージを送信…", "Send a message…")).multiline()),
             modal_a: new_input(cx, ""),
             modal_b: new_input(cx, ""),
-            password: cx.new(|cx| TextInput::new(cx, "パスワード").masked()),
-            display_name: new_input(cx, "表示名"),
-            keyword: new_input(cx, "キーワードを追加"),
-            device_name: new_input(cx, "デバイス名"),
-            recovery: cx.new(|cx| TextInput::new(cx, "リカバリーキー（またはパスフレーズ）").masked()),
+            password: cx.new(|cx| TextInput::new(cx, t!("パスワード", "Password")).masked()),
+            display_name: new_input(cx, t!("表示名", "Display name")),
+            keyword: new_input(cx, t!("キーワードを追加", "Add a keyword")),
+            device_name: new_input(cx, t!("デバイス名", "Device name")),
+            recovery: cx.new(|cx| TextInput::new(cx, t!("リカバリーキー（またはパスフレーズ）", "Recovery key (or passphrase)")).masked()),
         };
         let mut subs = Vec::new();
         for input in [&inputs.login_hs, &inputs.login_user, &inputs.login_pass] {
@@ -314,25 +317,25 @@ impl AppView {
             InputEvent::Escape => this.close_overlay(window, cx),
             _ => {}
         }));
-        subs.push(cx.subscribe_in(&inputs.password, window, |this, _, ev: &InputEvent, window, cx| {
-            if *ev == InputEvent::Submit {
-                this.submit_modal(window, cx);
-            }
+        subs.push(cx.subscribe_in(&inputs.password, window, |this, _, ev: &InputEvent, window, cx| match ev {
+            InputEvent::Submit => this.submit_modal(window, cx),
+            InputEvent::Escape => this.close_overlay(window, cx),
+            _ => {}
         }));
-        subs.push(cx.subscribe_in(&inputs.recovery, window, |this, _, ev: &InputEvent, window, cx| {
-            if *ev == InputEvent::Submit {
-                this.submit_recovery(window, cx);
-            }
+        subs.push(cx.subscribe_in(&inputs.recovery, window, |this, _, ev: &InputEvent, window, cx| match ev {
+            InputEvent::Submit => this.submit_recovery(window, cx),
+            InputEvent::Escape => this.close_overlay(window, cx),
+            _ => {}
         }));
-        subs.push(cx.subscribe_in(&inputs.display_name, window, |this, _, ev: &InputEvent, _, cx| {
-            if *ev == InputEvent::Submit {
-                this.save_display_name(cx);
-            }
+        subs.push(cx.subscribe_in(&inputs.display_name, window, |this, _, ev: &InputEvent, window, cx| match ev {
+            InputEvent::Submit => this.save_display_name(cx),
+            InputEvent::Escape => this.close_overlay(window, cx),
+            _ => {}
         }));
-        subs.push(cx.subscribe_in(&inputs.keyword, window, |this, _, ev: &InputEvent, _, cx| {
-            if *ev == InputEvent::Submit {
-                this.add_keyword(cx);
-            }
+        subs.push(cx.subscribe_in(&inputs.keyword, window, |this, _, ev: &InputEvent, window, cx| match ev {
+            InputEvent::Submit => this.add_keyword(cx),
+            InputEvent::Escape => this.close_overlay(window, cx),
+            _ => {}
         }));
         subs.push(cx.subscribe_in(&inputs.device_name, window, |this, _, ev: &InputEvent, _, cx| match ev {
             InputEvent::Submit => this.save_device_name(cx),
@@ -458,6 +461,32 @@ impl AppView {
 
     // ---- 設定 ----
 
+    /// 表示言語を切り替える。固定文言は次の描画から、入力欄の案内文とタイムラインはここで作り直す。
+    fn apply_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        plkj_i18n::set_english(self.settings.language == plkj_core::settings::Language::English);
+        let placeholders: [(&Entity<TextInput>, &'static str); 9] = [
+            (&self.inputs.login_user, t!("ユーザー名 または @user:example.com", "Username or @user:example.com")),
+            (&self.inputs.login_pass, t!("パスワード", "Password")),
+            (&self.inputs.search, t!("検索", "Search")),
+            (&self.inputs.composer, t!("メッセージを送信…", "Send a message…")),
+            (&self.inputs.password, t!("パスワード", "Password")),
+            (&self.inputs.display_name, t!("表示名", "Display name")),
+            (&self.inputs.keyword, t!("キーワードを追加", "Add a keyword")),
+            (&self.inputs.device_name, t!("デバイス名", "Device name")),
+            (&self.inputs.recovery, t!("リカバリーキー（またはパスフレーズ）", "Recovery key (or passphrase)")),
+        ];
+        for (input, p) in placeholders {
+            input.update(cx, |i, cx| i.set_placeholder(p, cx));
+        }
+        // タイムラインの状態表示（「〜が参加しました」など）は core で作られるので、開き直して作り直す
+        if let Some(room) = self.selected_room.clone() {
+            self.core.send(Command::CloseRoom(room.clone()));
+            self.core.send(Command::OpenRoom(room));
+        }
+        window.refresh();
+        cx.notify();
+    }
+
     pub fn update_settings(&mut self, window: &mut Window, cx: &mut Context<Self>, f: impl FnOnce(&mut Settings)) {
         let before = self.settings.clone();
         f(&mut self.settings);
@@ -473,6 +502,9 @@ impl AppView {
         }
         if before.hotkeys != self.settings.hotkeys {
             self.apply_hotkeys();
+        }
+        if before.language != self.settings.language {
+            self.apply_language(window, cx);
         }
         if before.media.noise_suppression != self.settings.media.noise_suppression
             || before.media.echo_cancellation != self.settings.media.echo_cancellation
@@ -813,7 +845,7 @@ impl AppView {
             }
             CoreEvent::Info(s) => self.toast(s, false, cx),
             CoreEvent::Error(e) => {
-                if e.contains("トークン") || e.contains("セッションが無効") {
+                if e.contains(t!("トークン", "Token")) || e.contains(t!("セッションが無効", "Session is no longer valid")) {
                     self.logged_out_reason = Some(e.clone());
                 }
                 self.toast(e, true, cx)
@@ -1031,8 +1063,8 @@ impl AppView {
                 if !window.is_window_active() || !ring {
                     cx.show_system_notification(gpui::SystemNotification {
                         tag: SharedString::from(format!("call:{room_id}")),
-                        title: format!("{room_name} で通話が始まりました").into(),
-                        body: format!("{name} からの着信").into(),
+                        title: tf!("{room_name} で通話が始まりました", "A call started in {room_name}").into(),
+                        body: tf!("{name} からの着信", "Incoming call from {name}").into(),
                         actions: vec![],
                     });
                 }
@@ -1067,7 +1099,7 @@ impl AppView {
         let user = self.inputs.login_user.read(cx).text().trim().to_string();
         let pass = Zeroizing::new(self.inputs.login_pass.read(cx).text().to_string());
         if user.is_empty() || pass.is_empty() {
-            self.login_error = Some("ユーザー名とパスワードを入力してください".into());
+            self.login_error = Some(t!("ユーザー名とパスワードを入力してください", "Enter your username and password").into());
             cx.notify();
             return;
         }
@@ -1194,7 +1226,7 @@ impl AppView {
 
     pub fn pick_and_send_files(&mut self, cx: &mut Context<Self>) {
         let Some(room) = self.selected_room.clone() else { return };
-        let rx = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("送信".into()) });
+        let rx = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some(t!("送信", "Send").into()) });
         let core = self.core.clone();
         cx.spawn(async move |_, _| {
             if let Ok(Ok(Some(paths))) = rx.await {
@@ -1240,7 +1272,7 @@ impl AppView {
                     cx.open_url(s);
                 }
             }
-            None => self.toast("安全でないリンクは開けません", true, cx),
+            None => self.toast(t!("安全でないリンクは開けません", "This link cannot be opened because it is not safe"), true, cx),
         }
     }
 
@@ -1251,11 +1283,11 @@ impl AppView {
             i.update(cx, |i, cx| i.clear(cx));
         }
         let (pa, pb): (&str, &str) = match &modal {
-            Modal::CreateRoom { .. } => ("部屋の名前", "トピック（任意）"),
-            Modal::JoinRoom => ("#room:example.com または !roomid:example.com", ""),
-            Modal::StartDm | Modal::Invite(_) => ("名前またはユーザーID（@user:example.com）で検索", ""),
-            Modal::KickBan { .. } => ("理由（任意）", ""),
-            Modal::EmojiPicker { .. } => ("絵文字を検索（例: smile）", ""),
+            Modal::CreateRoom { .. } => (t!("部屋の名前", "Room name"), t!("トピック（任意）", "Topic (optional)")),
+            Modal::JoinRoom => (t!("#room:example.com または !roomid:example.com", "#room:example.com or !roomid:example.com"), ""),
+            Modal::StartDm | Modal::Invite(_) => (t!("名前またはユーザーID（@user:example.com）で検索", "Search by name or user ID (@user:example.com)"), ""),
+            Modal::KickBan { .. } => (t!("理由（任意）", "Reason (optional)"), ""),
+            Modal::EmojiPicker { .. } => (t!("絵文字を検索（例: smile）", "Search emoji (e.g. smile)"), ""),
             _ => ("", ""),
         };
         if let Modal::ImageView { media: m, .. } = &modal {
@@ -1308,7 +1340,7 @@ impl AppView {
             Modal::StartDm => {
                 let target = self.user_results.first().map(|u| u.user_id.clone()).unwrap_or(a);
                 if !target.starts_with('@') {
-                    self.toast("ユーザーIDは @user:example.com の形式です", true, cx);
+                    self.toast(t!("ユーザーIDは @user:example.com の形式です", "User IDs look like @user:example.com"), true, cx);
                     return;
                 }
                 self.core.send(Command::CreateDm { user_id: target });
@@ -1316,7 +1348,7 @@ impl AppView {
             Modal::Invite(room_id) => {
                 let target = self.user_results.first().map(|u| u.user_id.clone()).unwrap_or(a);
                 if !target.starts_with('@') {
-                    self.toast("ユーザーIDは @user:example.com の形式です", true, cx);
+                    self.toast(t!("ユーザーIDは @user:example.com の形式です", "User IDs look like @user:example.com"), true, cx);
                     return;
                 }
                 self.core.send(Command::Invite { room_id: room_id.clone(), user_id: target });
@@ -1480,7 +1512,7 @@ impl AppView {
                 map.insert(action.key().to_string(), Some(norm.clone()));
                 let conflicts = plkj_hotkeys::find_conflicts(&map);
                 if let Some((a, b)) = conflicts.first() {
-                    self.toast(format!("「{}」と「{}」が同じキーになります", a.label_ja(), b.label_ja()), true, cx);
+                    self.toast(tf!("「{}」と「{}」が同じキーになります", "\"{}\" and \"{}\" use the same keys", a.label_ja(), b.label_ja()), true, cx);
                 } else {
                     self.settings.hotkeys.bindings.insert(action.key().to_string(), Some(norm));
                     self.core.send(Command::UpdateSettings(Box::new(self.settings.clone())));

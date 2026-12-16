@@ -69,9 +69,9 @@ pub struct ReceivedKey {
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum KeyRejection {
-    #[error("平文の to-device で届いた通話鍵を破棄しました")]
+    #[error("{}", plkj_i18n::t!("平文の to-device で届いた通話鍵を破棄しました", "Discarded a call key that arrived as a plaintext to-device message"))]
     Plaintext,
-    #[error("通話鍵イベントの形式が不正です")]
+    #[error("{}", plkj_i18n::t!("通話鍵イベントの形式が不正です", "Malformed call key event"))]
     Malformed,
 }
 

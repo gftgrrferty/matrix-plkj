@@ -23,13 +23,13 @@ pub const DEVICE_DISPLAY_NAME: &str = "plkj Desktop";
 
 #[derive(Debug, thiserror::Error)]
 pub enum LoginError {
-    #[error("ユーザー名を入力してください")]
+    #[error("{}", plkj_i18n::t!("ユーザー名を入力してください", "Enter your username"))]
     MissingUser,
-    #[error("ホームサーバーを特定できません。ホームサーバー欄に入力するか、@user:server 形式で入力してください")]
+    #[error("{}", plkj_i18n::t!("ホームサーバーを特定できません。ホームサーバー欄に入力するか、@user:server 形式で入力してください", "Cannot determine the homeserver. Enter it in the homeserver field or use the @user:server format"))]
     MissingHomeserver,
-    #[error("ホームサーバーに接続できません: {0}")]
+    #[error("{}", plkj_i18n::tf!("ホームサーバーに接続できません: {0}", "Cannot connect to the homeserver: {0}", .0))]
     Discovery(String),
-    #[error("ログインに失敗しました: {0}")]
+    #[error("{}", plkj_i18n::tf!("ログインに失敗しました: {0}", "Sign-in failed: {0}", .0))]
     Auth(String),
     #[error(transparent)]
     Secret(#[from] crate::secrets::SecretError),

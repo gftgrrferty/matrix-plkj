@@ -3,6 +3,7 @@
 //! Element Call / matrix-js-sdk の実装（`src/matrixrtc/MembershipManager.ts`,
 //! `LivekitTransport.ts`）と互換になるようにしている。
 
+use plkj_i18n::{t, tf};
 use base64::Engine;
 use matrix_sdk::{
     Client, Room,
@@ -63,11 +64,11 @@ pub fn select_transport(list: &[LivekitTransport]) -> Option<LivekitTransport> {
 
 #[derive(Debug, thiserror::Error)]
 pub enum RtcError {
-    #[error("このホームサーバーには通話用のLiveKitサービスが設定されていません（rtc/transports も .well-known の rtc_foci も見つかりません）")]
+    #[error("{}", plkj_i18n::t!("このホームサーバーには通話用のLiveKitサービスが設定されていません（rtc/transports も .well-known の rtc_foci も見つかりません）", "This homeserver has no LiveKit service for calls (neither rtc/transports nor rtc_foci in .well-known was found)"))]
     NoTransport,
-    #[error("LiveKit のトークンを取得できません: {0}")]
+    #[error("{}", plkj_i18n::tf!("LiveKit のトークンを取得できません: {0}", "Cannot get a LiveKit token: {0}", .0))]
     Token(String),
-    #[error("通話の参加イベントを送信できません（この部屋で通話に参加する権限が無い可能性があります）: {0}")]
+    #[error("{}", plkj_i18n::tf!("通話の参加イベントを送信できません（この部屋で通話に参加する権限が無い可能性があります）: {0}", "Cannot send the call membership event (you may not have permission to join calls in this room): {0}", .0))]
     Membership(String),
     #[error("{0}")]
     Other(String),
@@ -281,8 +282,8 @@ impl std::fmt::Debug for SfuGrant {
 
 /// LiveKit のトークンを取得する
 pub async fn fetch_grant(client: &Client, room: &Room, transport: &LivekitTransport) -> Result<SfuGrant, RtcError> {
-    let user_id = client.user_id().ok_or_else(|| RtcError::Other("未ログイン".into()))?.to_string();
-    let device_id = client.device_id().ok_or_else(|| RtcError::Other("未ログイン".into()))?.to_string();
+    let user_id = client.user_id().ok_or_else(|| RtcError::Other(t!("未ログイン", "Not signed in").into()))?.to_string();
+    let device_id = client.device_id().ok_or_else(|| RtcError::Other(t!("未ログイン", "Not signed in").into()))?.to_string();
     let member_id = format!("{user_id}:{device_id}");
     let http = http();
 
@@ -309,7 +310,7 @@ pub async fn fetch_grant(client: &Client, room: &Room, transport: &LivekitTransp
         match req.send().await {
             Ok(resp) if resp.status().is_success() => {
                 let v: Value = resp.json().await.map_err(|e| RtcError::Token(e.to_string()))?;
-                let jwt = v.get("jwt").and_then(|j| j.as_str()).ok_or_else(|| RtcError::Token("jwt がありません".into()))?;
+                let jwt = v.get("jwt").and_then(|j| j.as_str()).ok_or_else(|| RtcError::Token(t!("jwt がありません", "No jwt in the response").into()))?;
                 return Ok(SfuGrant { url: sfu_url.clone(), jwt: jwt.to_string(), identity: hashed_identity(&user_id, &member_id) });
             }
             Ok(resp) if transport.livekit_service_url.is_none() => {
@@ -325,7 +326,7 @@ pub async fn fetch_grant(client: &Client, room: &Room, transport: &LivekitTransp
     let oid = client
         .send(request_openid_token::v3::Request::new(client.user_id().unwrap().to_owned()))
         .await
-        .map_err(|e| RtcError::Token(format!("OpenID トークン: {e}")))?;
+        .map_err(|e| RtcError::Token(tf!("OpenID トークン: {e}", "OpenID token: {e}")))?;
     let openid = json!({
         "access_token": oid.access_token,
         "token_type": oid.token_type.to_string(),
@@ -354,8 +355,8 @@ pub async fn fetch_grant(client: &Client, room: &Room, transport: &LivekitTransp
         match http.post(&url).json(&body).send().await {
             Ok(resp) if resp.status().is_success() => {
                 let v: Value = resp.json().await.map_err(|e| RtcError::Token(e.to_string()))?;
-                let jwt = v.get("jwt").and_then(|j| j.as_str()).ok_or_else(|| RtcError::Token("jwt がありません".into()))?;
-                let sfu = v.get("url").and_then(|j| j.as_str()).ok_or_else(|| RtcError::Token("url がありません".into()))?;
+                let jwt = v.get("jwt").and_then(|j| j.as_str()).ok_or_else(|| RtcError::Token(t!("jwt がありません", "No jwt in the response").into()))?;
+                let sfu = v.get("url").and_then(|j| j.as_str()).ok_or_else(|| RtcError::Token(t!("url がありません", "No url in the response").into()))?;
                 return Ok(SfuGrant { url: sfu.to_string(), jwt: jwt.to_string(), identity: format!("{user_id}:{device_id}") });
             }
             Ok(resp) => last_err = format!("{url}: HTTP {}", resp.status()),

@@ -1,6 +1,7 @@
 //! 通話エンジン。UI からの `CallCommand` を受けて MatrixRTC / LiveKit を操作し、
 //! 状態を `CallEvent` で返す。core と同じ tokio ランタイム上で動く。
 
+use plkj_i18n::{t, tf};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
@@ -516,7 +517,7 @@ impl Engine {
                     };
                     match r {
                         Ok(()) => self.devices.selected_microphone = Some(id),
-                        Err(e) => self.error(format!("マイクを切り替えられません: {e}")),
+                        Err(e) => self.error(tf!("マイクを切り替えられません: {e}", "Cannot switch the microphone: {e}")),
                     }
                 }
                 self.emit(CallEvent::Devices(self.devices.clone()));
@@ -531,7 +532,7 @@ impl Engine {
                     };
                     match r {
                         Ok(()) => self.devices.selected_speaker = Some(id),
-                        Err(e) => self.error(format!("スピーカーを切り替えられません: {e}")),
+                        Err(e) => self.error(tf!("スピーカーを切り替えられません: {e}", "Cannot switch the speaker: {e}")),
                     }
                 }
                 self.emit(CallEvent::Devices(self.devices.clone()));
@@ -570,7 +571,7 @@ impl Engine {
                     self.audio = Some(a);
                 }
                 Err(e) => {
-                    self.error(format!("オーディオデバイスを初期化できません: {e}"));
+                    self.error(tf!("オーディオデバイスを初期化できません: {e}", "Cannot initialize audio devices: {e}"));
                     return None;
                 }
             }
@@ -582,10 +583,10 @@ impl Engine {
         let (ns, aec) = (self.local.noise_suppression, self.local.echo_cancellation);
         if let Some(a) = &self.audio {
             if let Err(e) = a.set_noise_suppression(ns, false) {
-                self.error(format!("ノイズ抑制を設定できません: {e}"));
+                self.error(tf!("ノイズ抑制を設定できません: {e}", "Cannot set noise suppression: {e}"));
             }
             if let Err(e) = a.set_echo_cancellation(aec, false) {
-                self.error(format!("エコーキャンセルを設定できません: {e}"));
+                self.error(tf!("エコーキャンセルを設定できません: {e}", "Cannot set echo cancellation: {e}"));
             }
         }
     }
@@ -627,9 +628,9 @@ impl Engine {
     // ---- 参加 ----
 
     async fn join(&mut self, room_id: &OwnedRoomId, video: bool, ring: bool) -> Result<(), RtcError> {
-        let room = self.client.get_room(room_id).ok_or_else(|| RtcError::Other("部屋が見つかりません".into()))?;
-        let user_id = self.client.user_id().ok_or_else(|| RtcError::Other("未ログイン".into()))?.to_string();
-        let device_id = self.client.device_id().ok_or_else(|| RtcError::Other("未ログイン".into()))?.to_string();
+        let room = self.client.get_room(room_id).ok_or_else(|| RtcError::Other(t!("部屋が見つかりません", "Room not found").into()))?;
+        let user_id = self.client.user_id().ok_or_else(|| RtcError::Other(t!("未ログイン", "Not signed in").into()))?.to_string();
+        let device_id = self.client.device_id().ok_or_else(|| RtcError::Other(t!("未ログイン", "Not signed in").into()))?.to_string();
 
         let transports = rtc::discover_transports(&self.client).await;
         let own_transport = rtc::select_transport(&transports).ok_or(RtcError::NoTransport)?;
@@ -700,7 +701,7 @@ impl Engine {
             }
             let opts = TrackPublishOptions { source: TrackSource::Microphone, dtx: true, red: true, ..Default::default() };
             if let Err(e) = conn.room.local_participant().publish_track(LocalTrack::Audio(mic.clone()), opts).await {
-                self.error(format!("マイクを送信できません: {e}"));
+                self.error(tf!("マイクを送信できません: {e}", "Cannot send the microphone: {e}"));
             }
         }
         call.connections.insert(own_transport.key(), conn);
@@ -756,7 +757,7 @@ impl Engine {
         opts.encryption = Some(E2eeOptions { encryption_type: EncryptionType::Gcm, key_provider: kp.clone() });
         let (room, mut rx) = LkRoom::connect(&grant.url, &grant.jwt, opts)
             .await
-            .map_err(|e| RtcError::Other(format!("LiveKit に接続できません: {e}")))?;
+            .map_err(|e| RtcError::Other(tf!("LiveKit に接続できません: {e}", "Cannot connect to LiveKit: {e}")))?;
         room.e2ee_manager().set_enabled(true);
         let tx = self.internal.clone();
         let conn = key.to_string();
@@ -957,9 +958,9 @@ impl Engine {
                             call.connections.insert(t.key(), conn);
                         }
                     }
-                    Err(e) => self.error(format!("他の参加者の SFU に接続できません: {e}")),
+                    Err(e) => self.error(tf!("他の参加者の SFU に接続できません: {e}", "Cannot connect to another participant's SFU: {e}")),
                 },
-                Err(e) => self.error(format!("他の参加者の SFU のトークンを取得できません: {e}")),
+                Err(e) => self.error(tf!("他の参加者の SFU のトークンを取得できません: {e}", "Cannot get a token for another participant's SFU: {e}")),
             }
         }
     }
@@ -993,7 +994,7 @@ impl Engine {
                 match cams.first() {
                     Some(c) => c.index,
                     None => {
-                        self.error("カメラが見つかりません");
+                        self.error(t!("カメラが見つかりません", "No camera found"));
                         return;
                     }
                 }
@@ -1016,7 +1017,7 @@ impl Engine {
             }
             Err(e) => {
                 thread.stop();
-                self.error(format!("カメラ映像を送信できません: {e}"));
+                self.error(tf!("カメラ映像を送信できません: {e}", "Cannot send the camera: {e}"));
             }
         }
         self.emit_local();
@@ -1052,7 +1053,7 @@ impl Engine {
                     }
                     Err(e) => {
                         thread.stop();
-                        self.error(format!("画面共有を送信できません: {e}"));
+                        self.error(tf!("画面共有を送信できません: {e}", "Cannot send the screen share: {e}"));
                     }
                 }
             }
@@ -1073,7 +1074,7 @@ impl Engine {
             "name": name,
         });
         if let Err(e) = call.room.send_raw(REACTION_EVENT, content).await {
-            self.error(format!("リアクションを送信できません: {e}"));
+            self.error(tf!("リアクションを送信できません: {e}", "Cannot send the reaction: {e}"));
         }
     }
 
@@ -1087,11 +1088,11 @@ impl Engine {
                     call.hand_event_id = Some(r.response.event_id);
                     self.local.hand_raised = true;
                 }
-                Err(e) => self.error(format!("挙手できません: {e}")),
+                Err(e) => self.error(tf!("挙手できません: {e}", "Cannot raise your hand: {e}")),
             }
         } else if let Some(id) = call.hand_event_id.take() {
             if let Err(e) = call.room.redact(&id, None, None).await {
-                self.error(format!("挙手を取り消せません: {e}"));
+                self.error(tf!("挙手を取り消せません: {e}", "Cannot lower your hand: {e}"));
             }
             self.local.hand_raised = false;
         }
@@ -1256,7 +1257,7 @@ impl Engine {
             RoomEvent::Disconnected { reason } => {
                 let publishing = call.connections.get(conn).is_some_and(|c| c.publishing);
                 if publishing {
-                    self.leave(Some(format!("通話サーバーから切断されました（{reason:?}）"))).await;
+                    self.leave(Some(tf!("通話サーバーから切断されました（{reason:?}）", "Disconnected from the call server ({reason:?})"))).await;
                     return;
                 } else if let Some(c) = call.connections.remove(conn) {
                     c.task.abort();

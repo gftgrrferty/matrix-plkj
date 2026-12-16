@@ -1,5 +1,6 @@
 //! アプリ設定（秘密情報は含まない）。設定ディレクトリの `settings.toml` に保存する。
 
+use plkj_i18n::{t};
 use std::{collections::BTreeMap, path::{Path, PathBuf}};
 
 use serde::{Deserialize, Serialize};
@@ -250,7 +251,7 @@ pub struct AppDirs {
 impl AppDirs {
     pub fn new() -> anyhow::Result<Self> {
         let dirs = directories::ProjectDirs::from("dev", "plkj", "plkj")
-            .ok_or_else(|| anyhow::anyhow!("ホームディレクトリが見つかりません"))?;
+            .ok_or_else(|| anyhow::anyhow!(t!("ホームディレクトリが見つかりません", "Home directory not found")))?;
         Ok(Self {
             config: dirs.config_dir().to_path_buf(),
             data: dirs.data_dir().to_path_buf(),

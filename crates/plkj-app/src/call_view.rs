@@ -4,6 +4,7 @@
 //! - 左下：三点メニュー
 //! - 右下：スポットライト／グリッド切り替え
 
+use plkj_i18n::{t, tf};
 use std::sync::Arc;
 
 use gpui::{AnyElement, Context, FontWeight, ImageSource, IntoElement, ObjectFit, RenderImage, SharedString, Window, div, img, prelude::*, px};
@@ -34,10 +35,10 @@ impl AppView {
         let room = self.call_ui.room_id.clone().unwrap_or_default();
         let mut tiles = Vec::new();
         for p in &self.call_ui.participants {
-            let name = if p.is_local { format!("{}（自分）", self.display_name_in_room(&room, &p.user_id)) } else { self.display_name_in_room(&room, &p.user_id) };
+            let name = if p.is_local { tf!("{}（自分）", "{} (you)", self.display_name_in_room(&room, &p.user_id)) } else { self.display_name_in_room(&room, &p.user_id) };
             let base = |key: String, frame: Option<Arc<RenderImage>>, is_screen: bool| Tile {
                 key,
-                name: if is_screen { format!("{name} の画面") } else { name.clone() },
+                name: if is_screen { tf!("{name} の画面", "{name}'s screen") } else { name.clone() },
                 user_id: p.user_id.clone(),
                 frame,
                 is_screen,
@@ -61,8 +62,8 @@ impl AppView {
         let room_id = self.call_ui.room_id.clone().unwrap_or_default();
         let room_name = self.rooms.iter().find(|r| r.room_id == room_id).map(|r| r.name.clone()).unwrap_or_default();
         let status = match &self.call_ui.phase {
-            CallPhase::Connecting => "接続中…".to_string(),
-            CallPhase::Reconnecting => "再接続中…".to_string(),
+            CallPhase::Connecting => t!("接続中…", "Connecting…").to_string(),
+            CallPhase::Reconnecting => t!("再接続中…", "Reconnecting…").to_string(),
             CallPhase::Connected => self.call_ui.joined_at.map(|j| {
                 let s = j.elapsed().as_secs();
                 format!("{:02}:{:02}", s / 60, s % 60)
@@ -86,14 +87,14 @@ impl AppView {
             .px_4()
             .child(icon(Icon::Phone, px(18.), t.accent))
             .child(div().flex().flex_col().flex_1().min_w_0().child(div().font_weight(FontWeight::SEMIBOLD).text_color(gpui::white()).truncate().child(room_name)).child(div().text_xs().text_color(gpui::rgb(0x9ba3af)).child(status)))
-            .child(call_top_button("call-top-phone", Icon::Phone, "チャット画面に戻る（通話は続きます）", false, &t).on_click(cx.listener(|this, _, window, cx| {
+            .child(call_top_button("call-top-phone", Icon::Phone, t!("チャット画面に戻る（通話は続きます）", "Back to chat (the call continues)"), false, &t).on_click(cx.listener(|this, _, window, cx| {
                 this.call_ui.minimized = true;
                 if let Some(r) = this.call_ui.room_id.clone() {
                     this.select_room(r, window, cx);
                 }
                 cx.notify();
             })))
-            .child(call_top_button("call-top-chat", Icon::Chat, "チャット", side == Some(CallSide::Chat), &t).on_click(cx.listener(|this, _, window, cx| {
+            .child(call_top_button("call-top-chat", Icon::Chat, t!("チャット", "Chat"), side == Some(CallSide::Chat), &t).on_click(cx.listener(|this, _, window, cx| {
                 this.call_ui.side = if this.call_ui.side == Some(CallSide::Chat) { None } else { Some(CallSide::Chat) };
                 if this.call_ui.side.is_some()
                     && let Some(r) = this.call_ui.room_id.clone()
@@ -104,7 +105,7 @@ impl AppView {
                 }
                 cx.notify();
             })))
-            .child(call_top_button("call-top-info", Icon::Info, "部屋の情報", side == Some(CallSide::Info), &t).on_click(cx.listener(|this, _, window, cx| {
+            .child(call_top_button("call-top-info", Icon::Info, t!("部屋の情報", "Room info"), side == Some(CallSide::Info), &t).on_click(cx.listener(|this, _, window, cx| {
                 this.call_ui.side = if this.call_ui.side == Some(CallSide::Info) { None } else { Some(CallSide::Info) };
                 if this.call_ui.side.is_some()
                     && let Some(r) = this.call_ui.room_id.clone()
@@ -126,7 +127,7 @@ impl AppView {
             .justify_between()
             .px_4()
             // 左下：三点
-            .child(div().w(px(120.)).child(round_button("call-more", Icon::More, "その他", false, &t).on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
+            .child(div().w(px(120.)).child(round_button("call-more", Icon::More, t!("その他", "More"), false, &t).on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
                 this.menu = Some(OpenMenu { kind: MenuKind::CallMore, position: ev.position() });
                 cx.notify();
             }))))
@@ -139,7 +140,7 @@ impl AppView {
                     .child(split_button(
                         "mic",
                         if mic_on { Icon::Mic } else { Icon::MicOff },
-                        if local.push_to_talk { "プッシュトゥトーク中（キーを押している間だけ送信）" } else if mic_on { "マイクをミュート" } else { "マイクのミュートを解除" },
+                        if local.push_to_talk { t!("プッシュトゥトーク中（キーを押している間だけ送信）", "Push to talk (sending only while the key is held)") } else if mic_on { t!("マイクをミュート", "Mute microphone") } else { t!("マイクのミュートを解除", "Unmute microphone") },
                         !mic_on,
                         &t,
                         cx.listener(|this, _, _, cx| {
@@ -155,7 +156,7 @@ impl AppView {
                     .child(split_button(
                         "camera",
                         if local.camera_on { Icon::Video } else { Icon::VideoOff },
-                        if local.camera_on { "カメラをオフ" } else { "カメラをオン" },
+                        if local.camera_on { t!("カメラをオフ", "Turn off camera") } else { t!("カメラをオン", "Turn on camera") },
                         !local.camera_on,
                         &t,
                         cx.listener(|this, _, _, cx| {
@@ -169,7 +170,7 @@ impl AppView {
                         }),
                     ))
                     .child(
-                        round_button("call-screen", if local.screen_on { Icon::ScreenShareOff } else { Icon::ScreenShare }, if local.screen_on { "画面共有を停止" } else { "画面を共有" }, local.screen_on, &t)
+                        round_button("call-screen", if local.screen_on { Icon::ScreenShareOff } else { Icon::ScreenShare }, if local.screen_on { t!("画面共有を停止", "Stop sharing screen") } else { t!("画面を共有", "Share screen") }, local.screen_on, &t)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 if this.call_ui.local.screen_on {
                                     this.call_cmd(CallCommand::SetScreenShare { on: false, source: None });
@@ -180,7 +181,7 @@ impl AppView {
                                 cx.notify();
                             })),
                     )
-                    .child(round_button("call-react", if local.hand_raised { Icon::Hand } else { Icon::Smile }, "リアクション", local.hand_raised, &t).on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
+                    .child(round_button("call-react", if local.hand_raised { Icon::Hand } else { Icon::Smile }, t!("リアクション", "Reactions"), local.hand_raised, &t).on_click(cx.listener(|this, ev: &gpui::ClickEvent, _, cx| {
                         this.menu = Some(OpenMenu { kind: MenuKind::CallReactions, position: ev.position() });
                         cx.notify();
                     })))
@@ -196,7 +197,7 @@ impl AppView {
                             .cursor_pointer()
                             .bg(t.danger)
                             .hover(|s| s.opacity(0.85))
-                            .tooltip(tooltip("退出"))
+                            .tooltip(tooltip(t!("退出", "Leave")))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.call_cmd(CallCommand::Leave);
                                 cx.notify();
@@ -207,7 +208,7 @@ impl AppView {
             // 右下：スポットライト／グリッド
             .child(
                 div().w(px(120.)).flex().justify_end().child(
-                    round_button("call-layout", if self.call_ui.grid { Icon::Spotlight } else { Icon::Grid }, if self.call_ui.grid { "スポットライト表示に切り替え" } else { "グリッド表示に切り替え" }, false, &t)
+                    round_button("call-layout", if self.call_ui.grid { Icon::Spotlight } else { Icon::Grid }, if self.call_ui.grid { t!("スポットライト表示に切り替え", "Switch to spotlight view") } else { t!("グリッド表示に切り替え", "Switch to grid view") }, false, &t)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.call_ui.grid = !this.call_ui.grid;
                             cx.notify();
@@ -261,7 +262,7 @@ impl AppView {
                         .bg(tt.bg)
                         .border_l_1()
                         .border_color(tt.border)
-                        .child(div().h(px(56.)).flex_none().flex().items_center().px_4().border_b_1().border_color(tt.border).font_weight(FontWeight::SEMIBOLD).child("チャット"))
+                        .child(div().h(px(56.)).flex_none().flex().items_center().px_4().border_b_1().border_color(tt.border).font_weight(FontWeight::SEMIBOLD).child(t!("チャット", "Chat")))
                         .child(self.render_call_chat(&room, window, cx))
                         .into_any_element()
                 })
@@ -359,7 +360,7 @@ impl AppView {
                     .items_center()
                     .justify_center()
                     .child(if tile.is_screen {
-                        div().text_sm().text_color(gpui::rgb(0x9ba3af)).child("画面共有を受信中…").into_any_element()
+                        div().text_sm().text_color(gpui::rgb(0x9ba3af)).child(t!("画面共有を受信中…", "Receiving screen share…")).into_any_element()
                     } else {
                         avatar(&tile.name, avatar_img, px(72.))
                     })
@@ -381,7 +382,7 @@ impl AppView {
                     .text_color(gpui::white())
                     .when(!tile.is_screen, |d| d.child(icon(if tile.muted { Icon::MicOff } else { Icon::Mic }, px(12.), if tile.muted { t.danger } else { gpui::white().into() })))
                     .child(tile.name)
-                    .when(!tile.connected && !tile.is_local, |d| d.child(div().text_color(gpui::rgb(0x9ba3af)).child("（接続待ち）"))),
+                    .when(!tile.connected && !tile.is_local, |d| d.child(div().text_color(gpui::rgb(0x9ba3af)).child(t!("（接続待ち）", "(connecting)")))),
             )
             .when(tile.hand, |d| d.child(div().absolute().top(px(8.)).left(px(8.)).p_1().rounded_full().bg(t.warning).child(icon(Icon::Hand, px(16.), gpui::white().into()))))
             .into_any_element()
@@ -404,16 +405,16 @@ impl AppView {
             .border_b_1()
             .border_color(t.border)
             .child(icon(Icon::Phone, px(16.), t.accent))
-            .child(div().flex_1().text_sm().child(format!("通話中: {name}")))
-            .child(crate::widgets::icon_button("banner-mic", if mic_on { Icon::Mic } else { Icon::MicOff }, "マイク", t).on_click(cx.listener(|this, _, _, cx| {
+            .child(div().flex_1().text_sm().child(tf!("通話中: {name}", "In call: {name}")))
+            .child(crate::widgets::icon_button("banner-mic", if mic_on { Icon::Mic } else { Icon::MicOff }, t!("マイク", "Microphone"), t).on_click(cx.listener(|this, _, _, cx| {
                 this.call_cmd(CallCommand::ToggleMic);
                 cx.notify();
             })))
-            .child(crate::widgets::button("banner-return", "通話に戻る", crate::widgets::ButtonKind::Secondary, t).h(px(30.)).on_click(cx.listener(|this, _, _, cx| {
+            .child(crate::widgets::button("banner-return", t!("通話に戻る", "Return to call"), crate::widgets::ButtonKind::Secondary, t).h(px(30.)).on_click(cx.listener(|this, _, _, cx| {
                 this.call_ui.minimized = false;
                 cx.notify();
             })))
-            .child(crate::widgets::icon_button_colored("banner-leave", Icon::PhoneOff, "退出", t, t.danger).on_click(cx.listener(|this, _, _, cx| {
+            .child(crate::widgets::icon_button_colored("banner-leave", Icon::PhoneOff, t!("退出", "Leave"), t, t.danger).on_click(cx.listener(|this, _, _, cx| {
                 this.call_cmd(CallCommand::Leave);
                 cx.notify();
             })))
@@ -498,7 +499,7 @@ fn split_button(
                 .rounded_r_full()
                 .cursor_pointer()
                 .hover(|s| s.bg(gpui::rgba(0xffffff22)))
-                .tooltip(tooltip("デバイスを選択"))
+                .tooltip(tooltip(t!("デバイスを選択", "Select device")))
                 .on_click(on_menu)
                 .child(icon(Icon::ChevronDown, px(16.), gpui::white().into())),
         )

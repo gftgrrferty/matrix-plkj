@@ -1,5 +1,6 @@
 //! デスクトップ通知を出すかどうかの判定（純粋関数）。
 
+use plkj_i18n::{t};
 use crate::settings::{NotificationSettings, RoomNotifyMode};
 
 #[derive(Clone, Debug)]
@@ -55,7 +56,7 @@ pub fn should_notify(
     let body = if settings.show_body {
         truncate(msg.body, 200)
     } else {
-        "新しいメッセージ".to_string()
+        t!("新しいメッセージ", "New message").to_string()
     };
     Some(DesktopNotification { room_id: msg.room_id.to_string(), title, body })
 }

@@ -1,5 +1,6 @@
 //! ログイン画面：ホームサーバー（空欄）、ユーザー名、パスワード。新規登録なし。
 
+use plkj_i18n::{t, tf};
 use gpui::{Context, IntoElement, Window, div, prelude::*, px};
 
 use crate::{
@@ -19,14 +20,14 @@ impl AppView {
             .justify_center()
             .gap_4()
             .child(logo_mark(px(72.), t))
-            .child(div().text_color(t.text_muted).child("読み込み中…"))
+            .child(div().text_color(t.text_muted).child(t!("読み込み中…", "Loading…")))
     }
 
     pub fn render_login(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let t = cx.global::<Theme>().clone();
         let busy = self.login_busy;
         let login_button = widgets::disabled(
-            widgets::button("login", if busy { "ログイン中…" } else { "ログイン" }, widgets::ButtonKind::Primary, &t)
+            widgets::button("login", if busy { t!("ログイン中…", "Signing in…") } else { t!("ログイン", "Sign in") }, widgets::ButtonKind::Primary, &t)
                 .w_full()
                 .h(px(44.))
                 .text_base()
@@ -54,7 +55,7 @@ impl AppView {
                         .pb_2()
                         .child(logo_mark(px(64.), &t))
                         .child(div().text_2xl().font_weight(gpui::FontWeight::BOLD).child("plkj"))
-                        .child(div().text_sm().text_color(t.text_muted).child("Matrix アカウントでログイン")),
+                        .child(div().text_sm().text_color(t.text_muted).child(t!("Matrix アカウントでログイン", "Sign in with your Matrix account"))),
                 )
                 .when_some(self.logged_out_reason.clone(), |d, r| {
                     d.child(
@@ -68,13 +69,13 @@ impl AppView {
                             .text_sm()
                             .text_color(t.warning)
                             .child(icon(Icon::Alert, px(16.), t.warning))
-                            .child(format!("セッションが終了しました。もう一度ログインしてください（{r}）")),
+                            .child(tf!("セッションが終了しました。もう一度ログインしてください（{r}）", "Your session has ended. Please sign in again ({r})")),
                     )
                 })
-                .child(widgets::field(Some("ホームサーバー"), self.inputs.login_hs.clone(), &t))
-                .child(div().mt(px(-8.)).text_xs().text_color(t.text_faint).child("空欄ならユーザー ID から自動で探します"))
-                .child(widgets::field(Some("ユーザー名"), self.inputs.login_user.clone(), &t))
-                .child(widgets::field(Some("パスワード"), self.inputs.login_pass.clone(), &t))
+                .child(widgets::field(Some(t!("ホームサーバー", "Homeserver")), self.inputs.login_hs.clone(), &t))
+                .child(div().mt(px(-8.)).text_xs().text_color(t.text_faint).child(t!("空欄ならユーザー ID から自動で探します", "Leave blank to find it from your user ID")))
+                .child(widgets::field(Some(t!("ユーザー名", "Username")), self.inputs.login_user.clone(), &t))
+                .child(widgets::field(Some(t!("パスワード", "Password")), self.inputs.login_pass.clone(), &t))
                 .when_some(self.login_error.clone(), |d, e| {
                     d.child(
                         div()
