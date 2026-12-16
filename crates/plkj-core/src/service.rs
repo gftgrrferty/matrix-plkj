@@ -222,6 +222,8 @@ pub enum CoreEvent {
         new_identity: bool,
     },
     LoggedOut,
+    /// トークンが無効になりログイン画面へ戻った
+    SessionExpired { user_id: Option<String>, homeserver: Option<String> },
     Sync(SyncStatus),
     Rooms(Arc<Vec<RoomSummary>>),
     Spaces(Arc<Vec<SpaceSummary>>),
@@ -1104,6 +1106,25 @@ async fn try_restore(inner: &Arc<Inner>) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// トークンが無効になった（サーバー側でデバイスが消された等）。
+/// 同期を止め、保管庫の秘密情報とこのデバイス用のローカルデータを消してログイン画面へ戻す。
+async fn expire_session(inner: &Arc<Inner>) {
+    let sess = inner.session.lock().await.take();
+    close_all_timelines(inner).await;
+    let (mut user_id, mut homeserver) = (None, None);
+    if let Some(s) = sess {
+        user_id = s.client.user_id().map(|u| u.to_string());
+        homeserver = Some(s.client.homeserver().to_string().trim_end_matches('/').to_string());
+        s.sync.stop().await;
+        for t in s.tasks {
+            t.abort();
+        }
+        let _ = session::logout(&s.client, &inner.dirs, inner.secrets.as_ref(), &s.account_key).await;
+    }
+    AccountIndex::default().save(&inner.dirs);
+    inner.emit(CoreEvent::SessionExpired { user_id, homeserver });
+}
+
 async fn start_session(
     inner: &Arc<Inner>,
     client: Client,
@@ -1141,16 +1162,9 @@ async fn start_session(
                         }
                     }
                     matrix_sdk::SessionChange::UnknownToken(_) => {
-                        inner2.error(t!(
-                            "セッションが無効になりました。再度ログインしてください。",
-                            "Your session is no longer valid. Please sign in again."
-                        ));
-                        let _ = crate::secrets::AccountSecrets::new(
-                            inner2.secrets.as_ref(),
-                            key.clone(),
-                        )
-                        .clear();
-                        inner2.emit(CoreEvent::LoggedOut);
+                        // このタスク自身も止めるので、後始末は別タスクで行う
+                        let inner3 = inner2.clone();
+                        tokio::spawn(async move { expire_session(&inner3).await });
                         break;
                     }
                 }

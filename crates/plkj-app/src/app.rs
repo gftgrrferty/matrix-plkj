@@ -922,6 +922,28 @@ impl AppView {
                 self.reset_session_state(cx);
                 self.screen = Screen::Login;
             }
+            CoreEvent::SessionExpired { user_id, homeserver } => {
+                if let Some(call) = self.call.take() {
+                    let _ = call.commands.try_send(CallCommand::Leave);
+                }
+                self.reset_session_state(cx);
+                self.screen = Screen::Login;
+                self.logged_out_reason = Some(
+                    t!(
+                        "セッションが無効になりました（別の端末からログアウトされた可能性があります）。もう一度ログインしてください。",
+                        "Your session is no longer valid (it may have been signed out from another device). Please sign in again."
+                    )
+                    .to_string(),
+                );
+                // 同じアカウントで入り直しやすいようにユーザー ID を入れておく
+                if let Some(u) = user_id {
+                    self.inputs.login_user.update(cx, |i, cx| i.set_text(&u, cx));
+                }
+                if let Some(h) = homeserver {
+                    self.inputs.login_hs.update(cx, |i, cx| i.set_text(&h, cx));
+                }
+                self.inputs.login_pass.update(cx, |i, cx| i.focus(window, cx));
+            }
             CoreEvent::Sync(s) => self.sync = s,
             CoreEvent::Rooms(rooms) => {
                 for r in rooms.iter() {
@@ -1072,14 +1094,7 @@ impl AppView {
                 }
             }
             CoreEvent::Info(s) => self.toast(s, false, cx),
-            CoreEvent::Error(e) => {
-                if e.contains(t!("トークン", "Token"))
-                    || e.contains(t!("セッションが無効", "Session is no longer valid"))
-                {
-                    self.logged_out_reason = Some(e.clone());
-                }
-                self.toast(e, true, cx)
-            }
+            CoreEvent::Error(e) => self.toast(e, true, cx),
             CoreEvent::JoinedRoom(room) => self.select_room(room, window, cx),
             CoreEvent::UserSearch { term, results } => {
                 let current = self.inputs.modal_a.read(cx).text().trim().to_string();

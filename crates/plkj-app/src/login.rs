@@ -1,7 +1,7 @@
 //! ログイン画面：ホームサーバー（空欄）、ユーザー名、パスワード。新規登録なし。
 
 use gpui::{Context, IntoElement, Window, div, prelude::*, px};
-use plkj_i18n::{t, tf};
+use plkj_i18n::t;
 
 use crate::{
     app::AppView,
@@ -92,18 +92,15 @@ impl AppView {
                         d.child(
                             div()
                                 .flex()
-                                .items_center()
+                                .items_start()
                                 .gap_2()
                                 .p_2()
                                 .rounded_md()
                                 .bg(t.warning.opacity(0.12))
                                 .text_sm()
                                 .text_color(t.warning)
-                                .child(icon(Icon::Alert, px(16.), t.warning))
-                                .child(tf!(
-                                    "セッションが終了しました。もう一度ログインしてください（{r}）",
-                                    "Your session has ended. Please sign in again ({r})"
-                                )),
+                                .child(div().flex_none().pt(px(2.)).child(icon(Icon::Alert, px(16.), t.warning)))
+                                .child(div().flex_1().min_w_0().child(r)),
                         )
                     })
                     .child(widgets::field(
