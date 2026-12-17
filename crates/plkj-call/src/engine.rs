@@ -1900,15 +1900,44 @@ impl Engine {
                 participant,
                 is_encrypted,
             } => {
-                if !is_encrypted
-                    && participant.identity().0
-                        != call
-                            .connections
-                            .get(conn)
-                            .map(|c| c.identity.clone())
-                            .unwrap_or_default()
-                {
-                    tracing::warn!("participant media is not encrypted");
+                let is_self = participant.identity().0
+                    == call
+                        .connections
+                        .get(conn)
+                        .map(|c| c.identity.clone())
+                        .unwrap_or_default();
+                if !is_self {
+                    // 原因を切り分けるための診断。LiveKit は「全トラックが暗号化され、
+                    // かつデータチャネルで平文を受け取っていない」ときだけ暗号化済みとみなす。
+                    // トラックの種類と暗号化方式だけを出す（鍵・本文・ユーザー ID は出さない）。
+                    let tracks: Vec<String> = participant
+                        .track_publications()
+                        .values()
+                        .map(|p| format!("{:?}:{:?}", p.source(), p.encryption_type()))
+                        .collect();
+                    let unencrypted_tracks = participant
+                        .track_publications()
+                        .values()
+                        .filter(|p| p.encryption_type() == EncryptionType::None)
+                        .count();
+                    let cause = if tracks.is_empty() {
+                        "no tracks"
+                    } else if unencrypted_tracks > 0 {
+                        "unencrypted track"
+                    } else {
+                        "unencrypted data message"
+                    };
+                    let sid = participant.sid();
+                    if is_encrypted {
+                        tracing::info!(participant = %sid, ?tracks, "participant media is encrypted");
+                    } else {
+                        tracing::warn!(
+                            participant = %sid,
+                            ?tracks,
+                            cause,
+                            "participant media is not encrypted"
+                        );
+                    }
                 }
             }
             _ => return,
