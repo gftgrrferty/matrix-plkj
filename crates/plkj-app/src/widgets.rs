@@ -253,7 +253,8 @@ fn segmented_inner<T: Clone + PartialEq + 'static>(
             div()
                 .id(SharedString::from(format!("{id}-{i}")))
                 .when(fill, |d| {
-                    d.flex_1().min_w_0().px_1().flex().justify_center()
+                    // 文字の長さに応じて配分する（均等割りだと長い項目だけ省略されやすい）
+                    d.flex_auto().min_w_0().px_2().flex().justify_center()
                 })
                 .when(!fill, |d| d.px_3())
                 .py_1()

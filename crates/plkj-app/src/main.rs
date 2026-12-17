@@ -8,6 +8,8 @@
 use plkj_i18n::tf;
 mod app;
 mod call_view;
+#[cfg(feature = "dev-remote")]
+mod dev_remote;
 mod emoji;
 mod icons;
 mod login;
@@ -111,6 +113,8 @@ fn main() {
                 Ok(window) => {
                     tracing::info!("ウィンドウを開きました");
                     cx.update(|cx| install_notification_handler(window, cx));
+                    #[cfg(feature = "dev-remote")]
+                    cx.update(|cx| dev_remote::install(window.into(), cx));
                 }
                 Err(e) => fatal(&tf!(
                     "ウィンドウを開けません: {e}",

@@ -140,7 +140,7 @@ impl AppView {
     ) -> impl IntoElement + use<> {
         let t = cx.global::<Theme>().clone();
         let mut nav = div()
-            .w(px(264.))
+            .w(px(288.))
             .flex_none()
             .flex()
             .flex_col()
