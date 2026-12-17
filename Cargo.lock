@@ -6378,6 +6378,7 @@ dependencies = [
  "plkj-core",
  "plkj-hotkeys",
  "plkj-i18n",
+ "rustls",
  "tokio",
  "tracing",
  "tracing-subscriber",

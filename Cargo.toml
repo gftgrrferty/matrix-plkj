@@ -40,6 +40,8 @@ rand = "0.9"
 base64 = "0.22"
 zeroize = { version = "1", features = ["derive"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
+# 依存先で ring と aws-lc-rs の両方が有効になるため、起動時にプロバイダーを明示する（main.rs）
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 mime = "0.3"
 mime_guess = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

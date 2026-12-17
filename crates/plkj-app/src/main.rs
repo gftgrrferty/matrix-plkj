@@ -54,6 +54,10 @@ fn fatal(msg: &str) -> ! {
 
 fn main() {
     init_logging();
+    // 依存先（matrix-sdk / LiveKit / reqwest）で rustls の ring と aws-lc-rs の両方が有効になるため、
+    // 既定のプロバイダーを自動で決められず、TLS 接続（wss の SFU など）の時点で panic する。
+    // 最初の TLS 接続より前に aws-lc-rs を既定として登録する（登録済みなら何もしない）。
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let dirs = AppDirs::new().unwrap_or_else(|e| {
         fatal(&tf!(
             "データフォルダを用意できません: {e}",
