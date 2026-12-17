@@ -1299,6 +1299,7 @@ fn render_message(
     });
     let sender_color = crate::theme::avatar_color(&m.sender);
     let sender_avatar = this.media_image(&m.sender_avatar, Some((96, 96)));
+    let (menu_view, menu_room, menu_item) = (view.clone(), room_id.to_string(), m.clone());
     let base = div()
         .id(SharedString::from(format!("msg-{}", m.id)))
         .group("msg")
@@ -1307,7 +1308,22 @@ fn render_message(
         .when(m.highlighted, |d| {
             d.bg(t.mention_bg).border_l_2().border_color(t.accent)
         })
-        .hover(|s| s.bg(t.surface.opacity(0.6)));
+        .hover(|s| s.bg(t.surface.opacity(0.6)))
+        .on_mouse_down(gpui::MouseButton::Right, move |ev, _, cx| {
+            let kind = MenuKind::Message {
+                room_id: menu_room.clone(),
+                item: Box::new(menu_item.clone()),
+            };
+            let pos = ev.position;
+            menu_view.update(cx, |this, cx| {
+                this.menu = Some(OpenMenu {
+                    kind,
+                    position: pos,
+                });
+                cx.notify();
+            });
+            cx.stop_propagation();
+        });
 
     let el = match layout {
         MessageLayout::Irc => base
