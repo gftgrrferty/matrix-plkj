@@ -29,7 +29,7 @@ pub struct Span {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BlockKind {
     Paragraph,
-    Code,
+    Code { language: Option<String> },
     Quote,
     ListItem { ordered: Option<u32>, depth: u8 },
     Heading(u8),
@@ -127,7 +127,13 @@ pub fn decode_entities(s: &str) -> String {
     while let Some(pos) = rest.find('&') {
         out.push_str(&rest[..pos]);
         rest = &rest[pos..];
-        if let Some(end) = rest[..rest.len().min(12)].find(';') {
+        let head_len = rest
+            .char_indices()
+            .take_while(|(i, _)| *i < 12)
+            .last()
+            .map(|(i, c)| i + c.len_utf8())
+            .unwrap_or(0);
+        if let Some(end) = rest[..head_len].find(';') {
             let ent = &rest[1..end];
             let decoded = match ent {
                 "amp" => Some('&'),
@@ -219,23 +225,12 @@ impl HtmlParser {
                 link: Some(href.clone()),
             });
         } else if self.pre > 0 {
-            // コードブロックは改行ごとにブロックを分ける
-            let mut first = true;
-            for line in text.split('\n') {
-                if !first {
-                    let spans = std::mem::take(&mut self.current);
-                    self.blocks.push(Block {
-                        kind: BlockKind::Code,
-                        spans,
-                    });
-                }
-                first = false;
-                self.current.push(Span {
-                    text: line.to_string(),
-                    style: style.clone(),
-                    link: None,
-                });
-            }
+            // コードブロックは1つのブロックにまとめる（末尾の改行は落とす）
+            self.current.push(Span {
+                text: text.trim_end_matches('\n').to_string(),
+                style,
+                link: None,
+            });
         } else {
             let spans = linkify(&text, &style);
             self.current.extend(spans);
@@ -291,7 +286,26 @@ impl HtmlParser {
             "i" | "em" => bump(&mut self.italic),
             "u" => bump(&mut self.underline),
             "del" | "s" | "strike" => bump(&mut self.strike),
-            "code" => bump(&mut self.code),
+            "code" => {
+                if !closing && self.pre > 0 {
+                    if let Some(lang) = attr_value(attrs, "class").and_then(|c| {
+                        c.split_whitespace().find_map(|w| {
+                            w.strip_prefix("language-")
+                                .filter(|l| {
+                                    !l.is_empty()
+                                        && l.chars()
+                                            .all(|ch| ch.is_ascii_alphanumeric() || "+#-".contains(ch))
+                                })
+                                .map(|l| l.to_ascii_lowercase())
+                        })
+                    }) {
+                        if let Some(BlockKind::Code { language }) = self.kind_stack.last_mut() {
+                            *language = Some(lang);
+                        }
+                    }
+                }
+                bump(&mut self.code)
+            }
             "a" => {
                 if closing {
                     self.link.pop();
@@ -319,7 +333,7 @@ impl HtmlParser {
                 if closing {
                     self.kind_stack.pop();
                 } else {
-                    self.kind_stack.push(BlockKind::Code);
+                    self.kind_stack.push(BlockKind::Code { language: None });
                 }
                 bump(&mut self.pre);
             }
@@ -406,6 +420,144 @@ fn attr_value(attrs: &str, key: &str) -> Option<String> {
     }
 }
 
+/// コードブロックのシンタックスハイライト用トークン種別
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodeToken {
+    Plain,
+    Keyword,
+    Type,
+    Function,
+    Variable,
+    String,
+    Number,
+    Comment,
+}
+
+const KEYWORDS: &[&str] = &[
+    // Java / C# / Kotlin / Swift / C / C++
+    "abstract", "assert", "async", "await", "base", "bool", "boolean", "break", "byte",
+    "case", "catch", "char", "class", "const", "continue", "default", "delegate", "do",
+    "double", "else", "enum", "event", "extends", "extern", "false", "final", "finally",
+    "float", "for", "foreach", "fun", "func", "goto", "guard", "if", "implements", "import",
+    "in", "instanceof", "int", "interface", "internal", "is", "let", "long", "mut", "namespace",
+    "native", "new", "null", "object", "operator", "out", "override", "package", "params",
+    "private", "protected", "public", "readonly", "record", "ref", "return", "sealed", "short",
+    "signed", "sizeof", "static", "string", "struct", "super", "switch", "synchronized", "this",
+    "throw", "throws", "transient", "true", "try", "type", "typedef", "typeof", "uint", "ulong",
+    "union", "unsafe", "unsigned", "using", "val", "var", "virtual", "void", "volatile", "when",
+    "while", "yield",
+    // JS / TS
+    "delete", "export", "from", "function", "get", "keyof", "of", "set", "undefined",
+    // Rust
+    "as", "crate", "dyn", "fn", "impl", "loop", "match", "mod", "move", "pub", "self", "Self",
+    "trait", "where",
+    // Python / Ruby / Go / shell
+    "and", "chan", "def", "defer", "elif", "end", "except", "fi", "go", "lambda", "nil", "None",
+    "not", "or", "pass", "print", "raise", "range", "select", "then", "True", "False", "with",
+];
+
+/// コードを行ごとにトークン分割する（簡易ハイライタ）。
+pub fn highlight_code(code: &str, language: Option<&str>) -> Vec<Vec<(String, CodeToken)>> {
+    let hash_comment = matches!(
+        language,
+        Some("python" | "py" | "ruby" | "rb" | "sh" | "bash" | "zsh" | "yaml" | "yml" | "toml" | "perl")
+    );
+    let mut lines = Vec::new();
+    let mut in_block_comment = false;
+    for line in code.lines() {
+        let chars: Vec<char> = line.chars().collect();
+        let mut tokens: Vec<(String, CodeToken)> = Vec::new();
+        let mut i = 0;
+        let push = |tokens: &mut Vec<(String, CodeToken)>, s: String, k: CodeToken| {
+            if s.is_empty() {
+                return;
+            }
+            if let Some((last, lk)) = tokens.last_mut() {
+                if *lk == k {
+                    last.push_str(&s);
+                    return;
+                }
+            }
+            tokens.push((s, k));
+        };
+        while i < chars.len() {
+            let c = chars[i];
+            if in_block_comment {
+                let start = i;
+                while i < chars.len() && !(chars[i] == '*' && chars.get(i + 1) == Some(&'/')) {
+                    i += 1;
+                }
+                i = (i + 2).min(chars.len());
+                if i <= chars.len() && chars.get(i - 2) == Some(&'*') {
+                    in_block_comment = false;
+                }
+                push(&mut tokens, chars[start..i].iter().collect(), CodeToken::Comment);
+                continue;
+            }
+            if (c == '/' && chars.get(i + 1) == Some(&'/')) || (c == '#' && hash_comment) {
+                push(&mut tokens, chars[i..].iter().collect(), CodeToken::Comment);
+                break;
+            }
+            if c == '/' && chars.get(i + 1) == Some(&'*') {
+                in_block_comment = true;
+                continue;
+            }
+            if c == '"' || c == '\'' || c == '`' {
+                let start = i;
+                i += 1;
+                while i < chars.len() && chars[i] != c {
+                    if chars[i] == '\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                i = (i + 1).min(chars.len());
+                push(&mut tokens, chars[start..i].iter().collect(), CodeToken::String);
+                continue;
+            }
+            if c.is_ascii_digit() {
+                let start = i;
+                while i < chars.len()
+                    && (chars[i].is_ascii_alphanumeric() || chars[i] == '.' || chars[i] == '_')
+                {
+                    i += 1;
+                }
+                push(&mut tokens, chars[start..i].iter().collect(), CodeToken::Number);
+                continue;
+            }
+            if c.is_alphabetic() || c == '_' || c == '$' {
+                let start = i;
+                while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
+                    i += 1;
+                }
+                let word: String = chars[start..i].iter().collect();
+                let mut j = i;
+                while j < chars.len() && chars[j] == ' ' {
+                    j += 1;
+                }
+                let kind = if KEYWORDS.contains(&word.as_str()) {
+                    CodeToken::Keyword
+                } else if word.chars().next().is_some_and(|f| f.is_uppercase()) {
+                    CodeToken::Type
+                } else if chars.get(j) == Some(&'(') {
+                    CodeToken::Function
+                } else {
+                    CodeToken::Variable
+                };
+                push(&mut tokens, word, kind);
+                continue;
+            }
+            push(&mut tokens, c.to_string(), CodeToken::Plain);
+            i += 1;
+        }
+        lines.push(tokens);
+    }
+    if lines.is_empty() {
+        lines.push(vec![]);
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -450,8 +602,20 @@ mod tests {
     #[test]
     fn code_block_lines() {
         let rt = RichText::from_html("<pre><code>a\nb</code></pre>");
-        assert_eq!(rt.blocks.len(), 2);
-        assert!(rt.blocks.iter().all(|b| b.kind == BlockKind::Code));
+        assert_eq!(rt.blocks.len(), 1); // 1つのコードブロックにまとまる
+        assert!(rt
+            .blocks
+            .iter()
+            .all(|b| matches!(b.kind, BlockKind::Code { .. })));
+        let rt = RichText::from_html(
+            "<pre><code class=\"language-java\">class A {}</code></pre>",
+        );
+        assert_eq!(
+            rt.blocks[0].kind,
+            BlockKind::Code {
+                language: Some("java".into())
+            }
+        );
     }
 
     #[test]

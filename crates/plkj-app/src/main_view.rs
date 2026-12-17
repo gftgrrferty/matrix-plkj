@@ -10,7 +10,7 @@ use gpui::{
 use plkj_core::{
     Command,
     model::*,
-    rich_text::{BlockKind, RichText},
+    rich_text::{BlockKind, CodeToken, RichText, highlight_code},
     settings::MessageLayout,
 };
 
@@ -939,8 +939,11 @@ impl AppView {
                             .flex_1()
                             .min_w_0()
                             .py_1p5()
-                            .max_h(px(200.))
+                            .max_h(px(140.))
                             .overflow_y_scroll()
+                            .track_scroll(
+                                &self.inputs.composer.read(cx).scroll_handle.clone(),
+                            )
                             .child(self.inputs.composer.clone()),
                     )
                     // 右側にクリップと紙飛行機
@@ -1212,6 +1215,28 @@ fn render_entry(
     }
 }
 
+/// 送信者名。クリックで入力欄にメンションを入れる（Element と同じ）
+fn sender_name_el(
+    view: &Entity<AppView>,
+    m: &MessageItem,
+    t: &Theme,
+) -> gpui::Stateful<gpui::Div> {
+    let _ = t;
+    let v = view.clone();
+    let (mention_name, mention_id) = (m.sender_name.clone(), m.sender.clone());
+    div()
+        .id(SharedString::from(format!("sender-{}", m.id)))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(crate::theme::avatar_color(&m.sender))
+        .cursor_pointer()
+        .hover(|s| s.underline())
+        .on_click(move |_, window, cx| {
+            let (name, id) = (mention_name.clone(), mention_id.clone());
+            v.update(cx, |this, cx| this.insert_mention(&name, &id, window, cx));
+        })
+        .child(m.sender_name.clone())
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_message(
     view: &Entity<AppView>,
@@ -1230,7 +1255,9 @@ fn render_message(
         .flex()
         .flex_col()
         .gap_1()
-        .when_some(m.reply_to.clone(), |d, r| d.child(reply_quote(&r, t)))
+        .when_some(m.reply_to.clone(), |d, r| {
+            d.child(reply_quote(view, room_id, &r, t))
+        })
         .child(body)
         .when(this.settings.preferences.link_previews, |d| {
             d.children(
@@ -1297,7 +1324,6 @@ fn render_message(
             ))
             .into_any_element()
     });
-    let sender_color = crate::theme::avatar_color(&m.sender);
     let sender_avatar = this.media_image(&m.sender_avatar, Some((96, 96)));
     let (menu_view, menu_room, menu_item) = (view.clone(), room_id.to_string(), m.clone());
     let base = div()
@@ -1345,9 +1371,7 @@ fn render_message(
                     .w(px(110.))
                     .flex_none()
                     .truncate()
-                    .text_color(sender_color)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(m.sender_name.clone()),
+                    .child(sender_name_el(view, m, t)),
             )
             .child(div().flex_1().min_w_0().child(extras))
             .children(shield)
@@ -1375,10 +1399,8 @@ fn render_message(
                             d.child(
                                 div()
                                     .text_xs()
-                                    .text_color(sender_color)
-                                    .font_weight(FontWeight::SEMIBOLD)
                                     .pb_0p5()
-                                    .child(m.sender_name.clone()),
+                                    .child(sender_name_el(view, m, t)),
                             )
                         })
                         .child(
@@ -1437,12 +1459,7 @@ fn render_message(
                                 .flex()
                                 .items_baseline()
                                 .gap_2()
-                                .child(
-                                    div()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(sender_color)
-                                        .child(m.sender_name.clone()),
-                                )
+                                .child(sender_name_el(view, m, t))
                                 .child(
                                     div().text_xs().text_color(t.text_faint).child(time.clone()),
                                 ),
@@ -1660,14 +1677,27 @@ fn failed_row(
         )
 }
 
-fn reply_quote(r: &ReplyPreview, t: &Theme) -> impl IntoElement + use<> {
+fn reply_quote(
+    view: &Entity<AppView>,
+    room_id: &str,
+    r: &ReplyPreview,
+    t: &Theme,
+) -> impl IntoElement + use<> {
+    let v = view.clone();
+    let (rid, eid) = (room_id.to_string(), r.event_id.clone());
     div()
+        .id(SharedString::from(format!("reply-{eid}")))
         .flex()
         .flex_col()
         .pl_2()
         .py_0p5()
         .border_l_2()
         .border_color(t.accent)
+        .cursor_pointer()
+        .hover(|s| s.bg(t.hover))
+        .on_click(move |_, _, cx| {
+            v.update(cx, |this, cx| this.jump_to_event(&rid, &eid, cx));
+        })
         .child(
             div()
                 .text_xs()
@@ -1910,12 +1940,24 @@ fn render_body(
                 .gap_1()
                 .child(
                     div()
+                        .id(SharedString::from(format!("video-{}", m.id)))
                         .relative()
                         .w(px(max))
                         .h(px(max * 9. / 16.))
                         .rounded_lg()
                         .overflow_hidden()
                         .bg(t.surface)
+                        .cursor_pointer()
+                        .on_click({
+                            let (v, md, name) = (view.clone(), media.clone(), caption.clone());
+                            move |_, window, cx| {
+                                let modal = Modal::VideoView {
+                                    media: md.clone(),
+                                    name: name.clone(),
+                                };
+                                v.update(cx, |this, cx| this.open_modal(modal, window, cx));
+                            }
+                        })
                         .child(media_element(state.or(Some(MediaState::Failed)), t))
                         .child(
                             div()
@@ -2132,7 +2174,10 @@ pub fn render_rich(view: &Entity<AppView>, rich: &RichText, id: &str, t: &Theme)
             if span.style.italic {
                 hs.font_style = Some(gpui::FontStyle::Italic);
             }
-            if span.style.underline || span.link.is_some() {
+            let is_mention = span.link.as_deref().is_some_and(|l| {
+                l.contains("matrix.to/#/@") || l.starts_with("matrix:u/")
+            });
+            if span.style.underline || (span.link.is_some() && !is_mention) {
                 hs.underline = Some(gpui::UnderlineStyle {
                     thickness: px(1.),
                     color: None,
@@ -2149,7 +2194,14 @@ pub fn render_rich(view: &Entity<AppView>, rich: &RichText, id: &str, t: &Theme)
                 hs.background_color = Some(t.code_bg);
             }
             if let Some(l) = &span.link {
-                hs.color = Some(t.link);
+                // ユーザーメンションはピル風に背景を付ける
+                if l.contains("matrix.to/#/@") || l.starts_with("matrix:u/") {
+                    hs.background_color = Some(t.accent.opacity(0.3));
+                    hs.color = Some(t.accent);
+                    hs.font_weight = Some(FontWeight::SEMIBOLD);
+                } else {
+                    hs.color = Some(t.link);
+                }
                 links.push((range.clone(), l.clone()));
             }
             highlights.push((range, hs));
@@ -2174,13 +2226,71 @@ pub fn render_rich(view: &Entity<AppView>, rich: &RichText, id: &str, t: &Theme)
                     _ => 16.,
                 }))
                 .child(interactive),
-            BlockKind::Code => div()
-                .p_2()
-                .rounded_md()
-                .bg(t.code_bg)
-                .font_family(crate::theme::mono_font_family())
-                .text_sm()
-                .child(interactive),
+            BlockKind::Code { language } => {
+                // Element のように1つの箱に行番号付き・色分けして出す
+                let mut code = div()
+                    .flex()
+                    .flex_col()
+                    .p_2()
+                    .rounded_md()
+                    .bg(t.code_bg)
+                    .font_family(crate::theme::mono_font_family())
+                    .text_sm();
+                if let Some(lang) = language {
+                    code = code.child(
+                        div()
+                            .text_xs()
+                            .text_color(t.text_faint)
+                            .pb_1()
+                            .child(lang.clone()),
+                    );
+                }
+                for (i, tokens) in highlight_code(&text, language.as_deref())
+                    .into_iter()
+                    .enumerate()
+                {
+                    let mut line_text = String::new();
+                    let mut highlights = Vec::new();
+                    for (tok, kind) in tokens {
+                        let start = line_text.len();
+                        line_text.push_str(&tok);
+                        let mut hs = gpui::HighlightStyle::default();
+                        hs.color = Some(match kind {
+                            CodeToken::Keyword => gpui::hsla(0.75, 0.65, 0.55, 1.),
+                            CodeToken::Type => gpui::hsla(0.5, 0.75, 0.38, 1.),
+                            CodeToken::Function => gpui::hsla(0.6, 0.8, 0.5, 1.),
+                            CodeToken::Variable => gpui::hsla(0.07, 0.75, 0.45, 1.),
+                            CodeToken::String => gpui::hsla(0.33, 0.55, 0.38, 1.),
+                            CodeToken::Number => gpui::hsla(0.03, 0.8, 0.5, 1.),
+                            CodeToken::Comment => t.text_faint,
+                            CodeToken::Plain => t.text,
+                        });
+                        if kind == CodeToken::Keyword {
+                            hs.font_weight = Some(FontWeight::SEMIBOLD);
+                        }
+                        if kind == CodeToken::Comment {
+                            hs.font_style = Some(gpui::FontStyle::Italic);
+                        }
+                        highlights.push((start..line_text.len(), hs));
+                    }
+                    let styled = StyledText::new(SharedString::from(line_text))
+                        .with_highlights(highlights);
+                    code = code.child(
+                        div()
+                            .flex()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .w(px(24.))
+                                    .flex_none()
+                                    .text_color(t.text_faint)
+                                    .child(format!("{}", i + 1)),
+                            )
+                            .child(div().flex_1().min_w_0().child(styled)),
+                    );
+                }
+                code
+            }
             BlockKind::Quote => div()
                 .pl_3()
                 .border_l_2()

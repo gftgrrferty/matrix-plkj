@@ -288,9 +288,21 @@ impl AppView {
             }
             Modal::ImageView { media, name } => {
                 let state = self.media.get(&crate::media::key(&media, None)).cloned();
+                // ウィンドウ内に全体が収まる大きさまで縮小する
+                let vp = window.viewport_size();
+                let max_w = (vp.width * 0.9).min(px(1100.));
+                let max_h = (vp.height - px(120.)).max(px(200.));
+                let fit_size = |iw: f32, ih: f32| {
+                    let scale = (f32::from(max_w) / iw).min(f32::from(max_h) / ih).min(1.0);
+                    (px(iw * scale), px(ih * scale))
+                };
                 let image: AnyElement = match state {
-                    Some(MediaState::Ready(r)) => img(ImageSource::Render(r)).max_w(px(1100.)).max_h(px(700.)).object_fit(ObjectFit::Contain).into_any_element(),
-                    Some(MediaState::Animated(a)) => img(ImageSource::Image(a)).max_w(px(1100.)).max_h(px(700.)).object_fit(ObjectFit::Contain).into_any_element(),
+                    Some(MediaState::Ready(r)) => {
+                        let s = r.size(0);
+                        let (w, h) = fit_size(s.width.0 as f32, s.height.0 as f32);
+                        img(ImageSource::Render(r)).w(w).h(h).object_fit(ObjectFit::Contain).into_any_element()
+                    }
+                    Some(MediaState::Animated(a)) => img(ImageSource::Image(a)).w(max_w).h(max_h).object_fit(ObjectFit::Contain).into_any_element(), 
                     Some(MediaState::Failed) => text_block(t!("画像を読み込めませんでした", "Could not load the image"), &t).into_any_element(),
                     _ => text_block(t!("読み込み中…", "Loading…"), &t).into_any_element(),
                 };
@@ -311,6 +323,159 @@ impl AppView {
                             .child(crate::widgets::icon_button_colored("iv-close", Icon::Close, t!("閉じる", "Close"), &t, gpui::white()).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))),
                     )
                     .child(div().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(image))
+                    .into_any_element()
+            }
+            Modal::VideoView { media, name } => {
+                let vp = window.viewport_size();
+                let max_w = (vp.width * 0.9).min(px(1100.));
+                let max_h = (vp.height - px(180.)).max(px(200.));
+                let (frame, playing, position, duration, volume) = match &self.video {
+                    Some(v) => (v.frame.clone(), v.playing, v.position, v.duration, v.volume),
+                    None => (None, false, 0.0, 0.0, 1.0),
+                };
+                let controls_w = f32::from(max_w.min(px(800.))); 
+                let fmt_time = |s: f64| {
+                    let s = s.max(0.0) as u64;
+                    format!("{}:{:02}", s / 60, s % 60)
+                };
+                let frac = if duration > 0.0 {
+                    (position / duration).clamp(0.0, 1.0) as f32
+                } else {
+                    0.0
+                };
+                let (m2, n2) = (media.clone(), name.clone());
+                let body: AnyElement = match frame {
+                    Some(r) => {
+                        let s = r.size(0);
+                        let scale = (f32::from(max_w) / s.width.0 as f32)
+                            .min(f32::from(max_h) / s.height.0 as f32)
+                            .min(1.0);
+                        img(ImageSource::Render(r))
+                            .w(px(s.width.0 as f32 * scale))
+                            .h(px(s.height.0 as f32 * scale))
+                            .object_fit(ObjectFit::Contain)
+                            .into_any_element()
+                    }
+                    None => div()
+                        .w(px(640.))
+                        .h(px(360.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(gpui::white())
+                        .child(t!("読み込み中…", "Loading…"))
+                        .into_any_element(),
+                };
+                div()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .text_color(gpui::white())
+                            .child(div().text_sm().max_w(px(600.)).truncate().child(name.clone()))
+                            .child(crate::widgets::icon_button_colored("vv-save", Icon::Download, t!("保存", "Save"), &t, gpui::white()).on_click(cx.listener(move |this, _, _, cx| this.save_media(m2.clone(), n2.clone(), cx))))
+                            .child(crate::widgets::icon_button_colored("vv-close", Icon::Close, t!("閉じる", "Close"), &t, gpui::white()).on_click(cx.listener(|this, _, window, cx| this.close_overlay(window, cx)))),
+                    )
+                    .child(
+                        div()
+                            .id("vv-body")
+                            .cursor_pointer()
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(v) = &mut this.video {
+                                    v.toggle();
+                                }
+                                cx.notify();
+                            }))
+                            .child(body),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .w(max_w.min(px(800.)))
+                            .child(crate::widgets::icon_button_colored("vv-play", if playing { Icon::Pause } else { Icon::Play }, if playing { t!("一時停止", "Pause") } else { t!("再生", "Play") }, &t, gpui::white()).on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(v) = &mut this.video {
+                                    v.toggle();
+                                }
+                                cx.notify();
+                            })))
+                            .child(div().text_xs().text_color(gpui::white()).child(format!("{} / {}", fmt_time(position), fmt_time(duration))))
+                            .child(div().flex_1())
+                            .child(crate::widgets::icon_button_colored("vv-mute", Icon::Volume, t!("音量", "Volume"), &t, gpui::white()).on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(v) = &mut this.video {
+                                    let next = if v.volume > 0.0 { 0.0 } else { 1.0 };
+                                    v.set_volume(next);
+                                }
+                                cx.notify();
+                            })))
+                            .child(
+                                div()
+                                    .id("vv-volume")
+                                    .w(px(80.))
+                                    .h(px(12.))
+                                    .flex()
+                                    .items_center()
+                                    .cursor_pointer()
+                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                                        if let Some(v) = &mut this.video {
+                                            v.begin_volume_drag(f32::from(ev.position.x));
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
+                                        if ev.pressed_button == Some(MouseButton::Left) {
+                                            if let Some(v) = &mut this.video {
+                                                v.drag_volume(f32::from(ev.position.x));
+                                            }
+                                            cx.notify();
+                                        }
+                                    }))
+                                    .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                        if let Some(v) = &mut this.video {
+                                            v.end_volume_drag();
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .child(div().w_full().h(px(4.)).rounded_full().bg(gpui::white().opacity(0.3)).child(div().h_full().w(gpui::relative(volume)).rounded_full().bg(gpui::white()))),
+                            )
+                            .child(crate::widgets::icon_button_colored("vv-full", Icon::Fullscreen, t!("全画面", "Fullscreen"), &t, gpui::white()).on_click(cx.listener(|_, _, window, _| window.toggle_fullscreen()))),
+                    )
+                    .child(
+                        div()
+                            .id("vv-seek")
+                            .w(max_w.min(px(800.)))
+                            .h(px(12.))
+                            .flex()
+                            .items_center()
+                            .cursor_pointer()
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
+                                if let Some(v) = &mut this.video {
+                                    v.begin_seek_drag(f32::from(ev.position.x), controls_w);
+                                }
+                                cx.notify();
+                            }))
+                            .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
+                                if ev.pressed_button == Some(MouseButton::Left) {
+                                    if let Some(v) = &mut this.video {
+                                        v.drag_seek(f32::from(ev.position.x));
+                                    }
+                                    cx.notify();
+                                }
+                            }))
+                            .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                                if let Some(v) = &mut this.video {
+                                    v.end_seek_drag();
+                                }
+                                cx.notify();
+                            }))
+                            .child(div().w_full().h(px(4.)).rounded_full().bg(gpui::white().opacity(0.3)).child(div().h_full().w(gpui::relative(frac)).rounded_full().bg(t.accent))),
+                    )
                     .into_any_element()
             }
             Modal::ConfirmRedact { .. } => modal_frame(t!("メッセージを削除", "Delete message"), px(420.), &t)
@@ -1233,7 +1398,7 @@ impl AppView {
                     cx.notify();
                 })),
             );
-            let mention = format!("{name} ");
+            let (mention_name, mention_id) = (name.clone(), user_id.clone());
             f = f.child(
                 menu_item(
                     "mem-mention",
@@ -1243,11 +1408,7 @@ impl AppView {
                     t,
                 )
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    let m = mention.clone();
-                    this.inputs.composer.update(cx, |i, cx| {
-                        i.insert(&m, cx);
-                        i.focus(window, cx);
-                    });
+                    this.insert_mention(&mention_name, &mention_id, window, cx);
                     this.menu = None;
                     cx.notify();
                 })),

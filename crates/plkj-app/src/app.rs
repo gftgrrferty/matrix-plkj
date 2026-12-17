@@ -114,6 +114,10 @@ pub enum Modal {
         media: MediaRef,
         name: String,
     },
+    VideoView {
+        media: MediaRef,
+        name: String,
+    },
     ConfirmRedact {
         room_id: RoomId,
         item_id: String,
@@ -258,6 +262,8 @@ pub struct AppView {
     pub timeline_room: Option<RoomId>,
     pub timeline_len: usize,
     pub reply_to: Option<MessageItem>,
+    /// 入力欄では名前で見せ、送信時にユーザーIDへ置き換えるメンション
+    pub pending_mentions: Vec<(String, String)>,
     pub editing: Option<MessageItem>,
     pub drafts: HashMap<RoomId, String>,
     pub typing: HashMap<RoomId, Vec<String>>,
@@ -265,6 +271,7 @@ pub struct AppView {
     pub show_info: bool,
     pub room_details: HashMap<RoomId, RoomDetails>,
     pub media: HashMap<String, MediaState>,
+    pub video: Option<crate::video::VideoPlayer>,
     pub link_previews: HashMap<String, Option<LinkPreview>>,
     pub sync: SyncStatus,
     pub user_results: Vec<UserSearchResult>,
@@ -478,6 +485,7 @@ impl AppView {
             timeline_room: None,
             timeline_len: 0,
             reply_to: None,
+            pending_mentions: Vec::new(),
             editing: None,
             drafts: HashMap::new(),
             typing: HashMap::new(),
@@ -485,6 +493,7 @@ impl AppView {
             show_info: false,
             room_details: HashMap::new(),
             media: HashMap::new(),
+            video: None,
             link_previews: HashMap::new(),
             sync: SyncStatus::Idle,
             user_results: Vec::new(),
@@ -767,6 +776,11 @@ impl AppView {
                         if before != this.toasts.len() + this.call_ui.reactions.len() {
                             cx.notify();
                         }
+                        if let Some(v) = &mut this.video
+                            && v.poll()
+                        {
+                            cx.notify();
+                        }
                         // 呼び出しの有効期限が切れた着信表示を閉じる
                         if matches!(&this.modal, Some(Modal::IncomingCall { until, .. }) if now >= *until) {
                             this.modal = None;
@@ -1001,6 +1015,22 @@ impl AppView {
                 thumbnail,
                 bytes,
             } => {
+                // 動画ビューアを開いている場合は一時ファイルに書いて再生する
+                if thumbnail.is_none()
+                    && let Some(Modal::VideoView { media: vm, name }) = &self.modal
+                    && vm.uri == m.uri
+                {
+                    let ext = name.rsplit('.').next().unwrap_or("mp4");
+                    let path = std::env::temp_dir().join(format!("plkj-video-{}.{ext}", std::process::id()));
+                    if std::fs::write(&path, &*bytes).is_ok() {
+                        self.video = crate::video::VideoPlayer::new(path);
+                        if self.video.is_none() {
+                            self.toast(t!("この動画は再生できませんでした", "Could not play this video"), true, cx);
+                        }
+                        cx.notify();
+                    }
+                    return;
+                }
                 let key = media::key(&m, thumbnail);
                 let animate = self.settings.preferences.autoplay_media;
                 let max = if thumbnail.is_some() { 512 } else { 2048 };
@@ -1471,6 +1501,32 @@ impl AppView {
         cx.notify();
     }
 
+    /// 返信元メッセージへスクロールする（Element と同じ）
+    pub fn jump_to_event(&mut self, room_id: &str, event_id: &str, cx: &mut Context<Self>) {
+        let pos = self.timelines.get(room_id).and_then(|snap| {
+            snap.entries.iter().position(|e| {
+                matches!(e, TimelineEntry::Message(m) if m.event_id.as_deref() == Some(event_id))
+            })
+        });
+        match pos {
+            Some(ix) => {
+                self.timeline_list.scroll_to(gpui::ListOffset {
+                    item_ix: ix,
+                    offset_in_item: px(0.),
+                });
+                cx.notify();
+            }
+            None => self.toast(
+                t!(
+                    "元メッセージはまだ読み込まれていません",
+                    "The original message is not loaded yet"
+                ),
+                false,
+                cx,
+            ),
+        }
+    }
+
     pub fn select_room(&mut self, room_id: RoomId, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_room.as_deref() == Some(room_id.as_str()) {
             return;
@@ -1585,11 +1641,31 @@ impl AppView {
         cx.notify();
     }
 
+    /// 名前クリック等からメンションを入れる。見た目は名前、送信時にIDへ置換
+    pub fn insert_mention(
+        &mut self,
+        name: &str,
+        user_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.pending_mentions
+            .push((name.to_string(), user_id.to_string()));
+        self.inputs.composer.update(cx, |i, cx| {
+            i.insert_pill(name, cx);
+            i.focus(window, cx);
+        });
+        cx.notify();
+    }
+
     pub fn send_composer(&mut self, cx: &mut Context<Self>) {
         let Some(room) = self.selected_room.clone() else {
             return;
         };
-        let text = self.inputs.composer.read(cx).text().trim_end().to_string();
+        let mut text = self.inputs.composer.read(cx).text().trim_end().to_string();
+        for (name, user_id) in std::mem::take(&mut self.pending_mentions) {
+            text = text.replacen(&name, &user_id, 1);
+        }
         if text.trim().is_empty() {
             return;
         }
@@ -1744,6 +1820,13 @@ impl AppView {
         };
         if let Modal::ImageView { media: m, .. } = &modal {
             self.request_media(m.clone(), None);
+        }
+        if let Modal::VideoView { media: m, .. } = &modal {
+            self.video = None;
+            self.core.send(Command::FetchMedia {
+                media: m.clone(),
+                thumbnail: None,
+            });
         }
         self.inputs
             .modal_a
@@ -1954,6 +2037,9 @@ impl AppView {
         if self.capturing_hotkey.take().is_some() {
         } else if self.menu.take().is_some() {
         } else if let Some(m) = self.modal.take() {
+            if matches!(m, Modal::VideoView { .. }) {
+                self.video = None;
+            }
             if let (Modal::Verification, Some(v)) = (&m, &self.verification) {
                 let flow = flow_of(v);
                 let active = !matches!(

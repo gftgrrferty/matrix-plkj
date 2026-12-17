@@ -20,6 +20,7 @@ mod room_info;
 mod settings_view;
 mod text_input;
 mod theme;
+mod video;
 mod widgets;
 
 use std::sync::Arc;

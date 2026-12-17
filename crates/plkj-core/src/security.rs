@@ -89,6 +89,8 @@ pub fn sanitize_html(html: &str) -> String {
             [
                 ("a", ["href"].into_iter().collect()),
                 ("ol", ["start"].into_iter().collect()),
+                // コードブロックの言語指定（class="language-java"）用。値はパーサ側で検証する
+                ("code", ["class"].into_iter().collect()),
             ]
             .into_iter()
             .collect(),

@@ -27,6 +27,9 @@ pub enum Icon {
     MicOff,
     Video,
     VideoOff,
+    Play,
+    Pause,
+    Fullscreen,
     ScreenShare,
     ScreenShareOff,
     Smile,
@@ -132,6 +135,11 @@ impl Icon {
             }
             Icon::VideoOff => {
                 r#"<path d="M10 6h3a2.5 2.5 0 0 1 2.5 2.5v3"/><path d="M15.5 15.5A2.5 2.5 0 0 1 13 18H5a2.5 2.5 0 0 1-2.5-2.5v-7A2.5 2.5 0 0 1 5 6"/><path d="M15.5 10.5l6-3.5v10l-3-1.7"/><path d="M3 3l18 18"/>"#
+            }
+            Icon::Play => r#"<path d="M7 4.5v15l13-7.5z"/>"#,
+            Icon::Pause => r#"<path d="M7 4.5v15"/><path d="M17 4.5v15"/>"#,
+            Icon::Fullscreen => {
+                r#"<path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/>"#
             }
             Icon::ScreenShare => {
                 r#"<rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="M12 13.5V8"/><path d="M9.5 10.3L12 7.8l2.5 2.5"/>"#
@@ -319,6 +327,9 @@ impl Icon {
         Icon::MicOff,
         Icon::Video,
         Icon::VideoOff,
+        Icon::Play,
+        Icon::Pause,
+        Icon::Fullscreen,
         Icon::ScreenShare,
         Icon::ScreenShareOff,
         Icon::Smile,

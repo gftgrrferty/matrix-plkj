@@ -6,6 +6,7 @@ use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity,
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hsla, KeyBinding,
     LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
+    ScrollHandle,
     SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine, actions,
     div, fill, point, prelude::*, px, relative, size,
 };
@@ -116,12 +117,18 @@ pub struct TextInput {
     pub placeholder_color: Hsla,
     pub cursor_color: Hsla,
     pub selection_color: Hsla,
+    /// メンションのピル表示範囲
+    pills: Vec<Range<usize>>,
+    pub pill_color: Hsla,
     layout: Option<InputLayout>,
     /// 1行入力の横スクロール量
     scroll_x: Pixels,
     is_selecting: bool,
     /// ↑↓ で移動するときの x 座標
     goal_x: Option<Pixels>,
+    /// 複数行入力を包むスクロール領域（カーソル追従用）
+    pub scroll_handle: ScrollHandle,
+    last_scroll_state: Option<(usize, usize)>,
 }
 
 struct InputLayout {
@@ -157,10 +164,14 @@ impl TextInput {
             placeholder_color: gpui::hsla(0., 0., 0.5, 0.6),
             cursor_color: gpui::blue(),
             selection_color: gpui::hsla(0.6, 0.8, 0.5, 0.3),
+            pills: Vec::new(),
+            pill_color: gpui::hsla(0.6, 0.8, 0.5, 0.35), 
             layout: None,
             scroll_x: px(0.),
             is_selecting: false,
             goal_x: None,
+            scroll_handle: ScrollHandle::new(),
+            last_scroll_state: None,
         }
     }
 
@@ -199,6 +210,7 @@ impl TextInput {
     }
 
     pub fn set_text(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.pills.clear();
         self.content = text.into();
         if !self.multiline {
             self.content = self.content.replace(['\n', '\r'], " ");
@@ -220,6 +232,14 @@ impl TextInput {
             }
         }
         self.set_text("", cx);
+    }
+
+    /// メンションをピル表示で挿入する（名前＋空白）
+    pub fn insert_pill(&mut self, text: &str, cx: &mut Context<Self>) {
+        let start = self.selected_range.start;
+        self.insert(&format!("{text} "), cx);
+        self.pills.push(start..start + text.len());
+        cx.notify();
     }
 
     /// 現在のカーソル位置に挿入する
@@ -253,6 +273,19 @@ impl TextInput {
             text.replace(['\n', '\r'], " ")
         };
         let range = range.start.min(self.content.len())..range.end.min(self.content.len());
+        // ピル範囲を編集に追従させる（重なったものは消す）
+        let delta = text.len() as isize - (range.end - range.start) as isize;
+        self.pills.retain_mut(|p| {
+            if p.end <= range.start {
+                true
+            } else if p.start >= range.end {
+                p.start = (p.start as isize + delta) as usize;
+                p.end = (p.end as isize + delta) as usize;
+                true
+            } else {
+                false
+            }
+        });
         self.content.replace_range(range.clone(), &text);
         let pos = range.start + text.len();
         self.selected_range = pos..pos;
@@ -844,9 +877,11 @@ struct PrepaintState {
     paragraphs: Vec<(usize, WrappedLine, Pixels)>,
     cursor: Option<PaintQuad>,
     selections: Vec<PaintQuad>,
+    pills: Vec<PaintQuad>,
     display: String,
     line_height: Pixels,
     scroll_x: Pixels,
+    cursor_y: Pixels,
 }
 
 fn shape(
@@ -1066,13 +1101,37 @@ impl Element for TextElement {
             }
             (None, quads)
         };
+        let pills = input
+            .pills
+            .iter()
+            .map(|p| {
+                let a = pos_of(input.to_display(p.start));
+                let b = pos_of(input.to_display(p.end));
+                let mut q = fill(
+                    Bounds::from_corners(
+                        point(bounds.left() + a.x - px(3.), bounds.top() + a.y),
+                        point(bounds.left() + b.x + px(3.), bounds.top() + a.y + line_height),
+                    ),
+                    input.pill_color,
+                );
+                q.corner_radii = gpui::Corners::all(px(8.));
+                q
+            })
+            .collect();
+        let cursor_y = if display.is_empty() {
+            px(0.)
+        } else {
+            pos_of(input.to_display(input.cursor_offset())).y
+        };
         PrepaintState {
             paragraphs,
             cursor,
             selections,
+            pills,
             display,
             line_height,
             scroll_x,
+            cursor_y,
         }
     }
 
@@ -1092,6 +1151,9 @@ impl Element for TextElement {
             ElementInputHandler::new(bounds, self.input.clone()),
             cx,
         );
+        for q in prepaint.pills.drain(..) {
+            window.paint_quad(q);
+        }
         for q in prepaint.selections.drain(..) {
             window.paint_quad(q);
         }
@@ -1118,6 +1180,7 @@ impl Element for TextElement {
         let paragraphs = std::mem::take(&mut prepaint.paragraphs);
         let _ = std::mem::take(&mut prepaint.display);
         let line_height = prepaint.line_height;
+        let cursor_y = prepaint.cursor_y;
         self.input.update(cx, |input, _| {
             input.scroll_x = scroll_x;
             input.layout = Some(InputLayout {
@@ -1126,6 +1189,34 @@ impl Element for TextElement {
                 line_height,
                 scroll_x,
             });
+            // カーソル移動・入力のときだけ、カーソルが見える位置へスクロールを追従させる
+            // （ホイールで手動スクロールしたときは戻さない）
+            if input.multiline {
+                let state = (input.cursor_offset(), input.content.len());
+                if input.last_scroll_state != Some(state) {
+                    input.last_scroll_state = Some(state);
+                    let viewport_h = input.scroll_handle.bounds().size.height;
+                    if viewport_h > px(0.) {
+                        let offset = input.scroll_handle.offset();
+                        let top = -offset.y;
+                        let bottom = top + viewport_h;
+                        let new_top = if cursor_y < top {
+                            cursor_y
+                        } else if cursor_y + line_height > bottom {
+                            cursor_y + line_height - viewport_h
+                        } else {
+                            top
+                        };
+                        let max_top = (bounds.size.height - viewport_h).max(px(0.));
+                        let new_top = new_top.min(max_top).max(px(0.));
+                        if new_top != top {
+                            input
+                                .scroll_handle
+                                .set_offset(point(offset.x, -new_top));
+                        }
+                    }
+                }
+            }
         });
     }
 }

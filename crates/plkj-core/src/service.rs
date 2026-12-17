@@ -552,12 +552,21 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
         } => {
             let tl = timeline(inner, &room_id).await?;
             let markdown = inner.settings.read().await.preferences.markdown;
-            let content = if markdown {
+            // ``` フェンスは Markdown 設定に関わらずコードブロックとして送る
+            let has_fence = body.contains("```");
+            let content = if markdown || has_fence {
                 RoomMessageEventContentWithoutRelation::text_markdown(&body)
             } else {
                 RoomMessageEventContentWithoutRelation::text_plain(&body)
             };
             let content = content.add_mentions(mentions_from_body(&body));
+            let content = match if has_fence { None } else { mention_html(&body) } {
+                Some((plain, html)) => {
+                    RoomMessageEventContentWithoutRelation::text_html(plain, html)
+                        .add_mentions(mentions_from_body(&body))
+                }
+                None => content,
+            };
             if let Some(reply) = reply_to.and_then(|e| e.parse::<OwnedEventId>().ok()) {
                 tl.send_reply(content, reply).await?;
             } else {
@@ -583,10 +592,17 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
                 ))
             })?;
             let markdown = inner.settings.read().await.preferences.markdown;
-            let content = if markdown {
+            let has_fence = body.contains("```");
+            let content = if markdown || has_fence {
                 RoomMessageEventContentWithoutRelation::text_markdown(&body)
             } else {
                 RoomMessageEventContentWithoutRelation::text_plain(&body)
+            };
+            let content = match if has_fence { None } else { mention_html(&body) } {
+                Some((plain, html)) => {
+                    RoomMessageEventContentWithoutRelation::text_html(plain, html)
+                }
+                None => content,
             };
             tl.edit(&id, EditedContent::RoomMessage(content)).await?;
             Ok(())
@@ -1531,6 +1547,28 @@ async fn emit_timeline(
 }
 
 /// 本文中の `@user:server` からメンション情報を作る（m.mentions）
+/// メンション入り本文をHTML化する（ピル表示用）。body側は名前だけに圧縮
+fn mention_html(body: &str) -> Option<(String, String)> {
+    use std::sync::LazyLock;
+    static RE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"@([a-zA-Z0-9._=\-/+]+):([a-zA-Z0-9.\-]+(?::\d+)?)").unwrap()
+    });
+    if !RE.is_match(body) {
+        return None;
+    }
+    let plain = RE.replace_all(body, "$1").into_owned();
+    let esc = body
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let html = RE
+        .replace_all(&esc, |caps: &regex::Captures| {
+            format!("<a href=\"https://matrix.to/#/{}\">{}</a>", &caps[0], &caps[1])
+        })
+        .replace('\n', "<br>");
+    Some((plain, html))
+}
+
 fn mentions_from_body(body: &str) -> matrix_sdk::ruma::events::Mentions {
     use std::sync::LazyLock;
     static RE: LazyLock<regex::Regex> = LazyLock::new(|| {
