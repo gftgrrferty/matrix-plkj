@@ -126,7 +126,8 @@ pub enum Modal {
         bytes: std::sync::Arc<Vec<u8>>,
         extension: String,
     },
-    Forward(Box<MessageItem>),
+    DropFiles { room_id: RoomId, paths: Vec<std::path::PathBuf> },
+    Forward(Box<MessageItem>), 
     StickerPicker,
     EditRoom { room_id: RoomId, name: String, topic: String },
     #[allow(dead_code)]
@@ -2117,6 +2118,11 @@ impl AppView {
                         Ok(()) => self.core.send(Command::SendFile { room_id: room, path }),
                         Err(e) => self.toast(format!("画像を送信できませんでした: {e}"), true, cx),
                     }
+                }
+            }
+            Modal::DropFiles { room_id, paths } => {
+                for path in paths {
+                    self.core.send(Command::SendFile { room_id: room_id.clone(), path });
                 }
             }
             Modal::ConfirmLeave(room_id) => self.core.send(Command::LeaveRoom(room_id)),

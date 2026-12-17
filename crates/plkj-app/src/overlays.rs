@@ -115,6 +115,10 @@ impl AppView {
                 .when_some(image, |d, r| d.child(img(r).max_w(px(470.)).max_h(px(420.)).object_fit(gpui::ObjectFit::Contain).rounded_md()))
                 .child(self.ok_cancel(t!("送信", "Send"), ButtonKind::Primary, &t, cx))
                 .into_any_element(),
+            Modal::DropFiles { paths, .. } => modal_frame(t!("ファイルを送信", "Send files"), px(460.), &t)
+                .children(paths.iter().map(|p| div().flex().items_center().gap_2().p_2().rounded_md().bg(t.surface).child(icon(Icon::File, px(20.), t.accent)).child(div().truncate().child(p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()))))
+                .child(self.ok_cancel(t!("送信", "Send"), ButtonKind::Primary, &t, cx))
+                .into_any_element(),
             Modal::ConfirmLeave(room_id) => {
                 let name = self.rooms.iter().find(|r| r.room_id == room_id).map(|r| r.name.clone()).unwrap_or_default();
                 modal_frame(t!("部屋から退出", "Leave room"), px(440.), &t)

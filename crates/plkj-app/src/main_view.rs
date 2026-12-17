@@ -609,12 +609,10 @@ impl AppView {
             .flex_col()
             .bg(t.bg)
             .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(t.accent.opacity(0.08)))
-            .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, _| {
-                for p in paths.paths() {
-                    this.core.send(Command::SendFile {
-                        room_id: drop_room.clone(),
-                        path: p.clone(),
-                    });
+            .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
+                let paths = paths.paths().to_vec();
+                if !paths.is_empty() {
+                    this.open_modal(Modal::DropFiles { room_id: drop_room.clone(), paths }, window, cx);
                 }
             }))
             .child(header)
