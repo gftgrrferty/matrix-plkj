@@ -39,11 +39,21 @@ impl AppView {
             self.render_room_area(window, cx).into_any_element()
         };
         div()
+            .id("root")
             .size_full()
             .flex()
             .flex_row()
+            .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
+                if this.dragging_sidebar {
+                    let w = f32::from(ev.position.x) - RAIL_W;
+                    this.sidebar_w = if w < 140. { 0. } else { w.clamp(200., 520.) };
+                    cx.notify();
+                }
+            }))
+            .on_mouse_up(gpui::MouseButton::Left, cx.listener(|this, _, _, _| this.dragging_sidebar = false))
             .child(self.render_rail(&t, cx))
-            .child(self.render_room_list(&t, window, cx))
+            .when(self.sidebar_w > 0., |d| d.child(self.render_room_list(&t, window, cx)))
+            .child(div().id("sidebar-drag").w(px(if self.sidebar_w > 0. { 6. } else { 10. })).h_full().flex_none().cursor_col_resize().hover(|s| s.bg(t.accent.opacity(0.4))).on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| { this.dragging_sidebar = true; cx.stop_propagation(); })).on_click(cx.listener(|this, _, _, cx| { if this.sidebar_w == 0. { this.sidebar_w = 300.; cx.notify(); } })))
             .child(div().flex_1().h_full().min_w(px(360.)).child(center))
             .when(
                 self.show_info && !show_call && self.selected_room.is_some(),
@@ -320,7 +330,7 @@ impl AppView {
         }
 
         div()
-            .w(px(LIST_W))
+            .w(px(self.sidebar_w))
             .h_full()
             .flex_none()
             .flex()
@@ -647,6 +657,7 @@ impl AppView {
             .px_4()
             .border_b_1()
             .border_color(t.border)
+            .when(self.sidebar_w == 0., |d| d.child(icon_button("sidebar-open", Icon::ChevronRight, t!("部屋一覧を開く", "Open room list"), t).on_click(cx.listener(|this, _, _, cx| { this.sidebar_w = 300.; cx.notify(); }))))
             .child(avatar(
                 &room.name,
                 self.media_image(&room.avatar, Some((96, 96))),
@@ -1268,6 +1279,8 @@ fn render_message(
     let body = render_body(view, this, m, room_id, t);
     let reactions = render_reactions(view, m, room_id, t);
     let extras = div()
+        .min_w_0()
+        .max_w_full()
         .flex()
         .flex_col()
         .gap_1()
@@ -1421,6 +1434,7 @@ fn render_message(
                 .child(
                     div()
                         .max_w(gpui::relative(0.75))
+                        .min_w_0()
                         .flex()
                         .flex_col()
                         .when(own, |d| d.items_end())
@@ -1434,11 +1448,13 @@ fn render_message(
                         })
                         .child(
                             div()
+                                .max_w_full()
+                                .min_w_0()
                                 .px_3()
                                 .py_2()
                                 .rounded_xl()
                                 .bg(if own { t.bubble_own } else { t.bubble_other })
-                                .child(extras),
+                                .child(extras), 
                         )
                         .child(
                             div()
@@ -2201,7 +2217,7 @@ fn file_card<F: Fn(&mut App) + 'static>(
 
 /// リッチテキストを描画する（リンクは安全なスキームのみクリック可）
 pub fn render_rich(view: &Entity<AppView>, rich: &RichText, id: &str, t: &Theme) -> AnyElement {
-    let mut col = div().flex().flex_col().gap_1();
+    let mut col = div().min_w_0().max_w_full().flex().flex_col().gap_1();
     for (bi, block) in rich.blocks.iter().enumerate() {
         let mut text = String::new();
         let mut highlights = Vec::new();
@@ -2356,7 +2372,7 @@ pub fn render_rich(view: &Entity<AppView>, rich: &RichText, id: &str, t: &Theme)
                             None => "•".into(),
                         }),
                 )
-                .child(div().flex_1().child(interactive)),
+                .child(div().flex_1().min_w_0().child(interactive)),
             BlockKind::Rule => div().h(px(1.)).bg(t.border).my_1(),
         };
         col = col.child(el);
