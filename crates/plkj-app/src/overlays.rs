@@ -1477,7 +1477,8 @@ impl AppView {
             && matches!(self.screen, crate::app::Screen::Main);
         let mut col = div()
             .absolute()
-            .bottom(px(if in_call { 96. } else { 24. }))
+            // 入力欄に被らないよう、その上に出す
+            .bottom(px(if in_call { 160. } else { 88. }))
             .left_0()
             .right_0()
             .flex()

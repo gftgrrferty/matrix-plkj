@@ -1474,9 +1474,12 @@ fn message_toolbar(
 ) -> impl IntoElement + use<> {
     let can_act = m.event_id.is_some();
     let own = m.is_own;
+    // 吹き出し表示で自分のメッセージは右寄せなので、ツールバーが本文に被らないよう上へ逃がす
+    let bubble_own =
+        own && this.settings.appearance.layout == MessageLayout::Bubble;
     let mut bar = div()
         .absolute()
-        .top(px(-14.))
+        .top(if bubble_own { px(-46.) } else { px(-14.) })
         .right(px(16.))
         .flex()
         .gap_0p5()

@@ -1683,6 +1683,10 @@ impl AppView {
                         let id = r.room_id.clone();
                         self.select_room(id, window, cx);
                     } else if target.starts_with('@') {
+                        // 自分自身へのメンションではDM（空の部屋）を作らない
+                        if self.account.as_ref().is_some_and(|a| a.user_id == target) {
+                            return;
+                        }
                         self.core.send(Command::CreateDm { user_id: target });
                     } else {
                         self.core.send(Command::JoinRoom(target));
