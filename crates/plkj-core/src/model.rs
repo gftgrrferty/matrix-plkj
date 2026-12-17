@@ -213,6 +213,13 @@ pub struct MemberInfo {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct PinnedMessage {
+    pub event_id: EventId,
+    pub sender: String,
+    pub body: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct RoomDetails {
     pub room_id: RoomId,
     pub name: String,
@@ -225,11 +232,13 @@ pub struct RoomDetails {
     pub members: Vec<MemberInfo>,
     pub joined_count: u64,
     pub pinned: Vec<EventId>,
+    pub pinned_messages: Vec<PinnedMessage>,
     pub own_power_level: i64,
     pub can_kick: bool,
     pub can_ban: bool,
     pub can_invite: bool,
     pub can_pin: bool,
+    pub history_visibility: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -322,6 +331,21 @@ pub enum SyncStatus {
     Running,
     Offline,
     Error,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PackImage {
+    pub shortcode: String,
+    pub body: String,
+    pub media: MediaRef,
+    pub sticker: bool,
+    pub emoticon: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImagePack {
+    pub name: String,
+    pub images: Vec<PackImage>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

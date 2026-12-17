@@ -639,6 +639,7 @@ impl AppView {
                 && self.call_ui.room_id.as_deref() == Some(room.room_id.as_str()));
         let rid = room.room_id.clone();
         let rid2 = room.room_id.clone();
+        let rid3 = room.room_id.clone();
         div()
             .h(px(56.))
             .flex_none()
@@ -703,7 +704,7 @@ impl AppView {
                     ),
                 )
             })
-            // 右上：電話・情報
+            // 右上：電話・検索・ピン・情報
             .child(
                 icon_button(
                     "header-call",
@@ -721,6 +722,23 @@ impl AppView {
                         this.start_call(rid.clone(), false, cx);
                     }
                 })),
+            )
+            .child(
+                icon_button("header-search", Icon::Search, t!("部屋内検索", "Search in room"), t)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_modal(crate::app::Modal::RoomSearch, window, cx)
+                    })),
+            )
+            .child(
+                icon_button("header-pinned", Icon::Pin, t!("ピン留め一覧", "Pinned messages"), t)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.core.send(Command::LoadRoomDetails(rid3.clone()));
+                        this.show_info = true;
+                        this.info_files = false;
+                        this.info_pinned = true;
+                        cx.notify();
+                        let _ = window;
+                    })),
             )
             .child(
                 icon_button("header-info", Icon::Info, t!("部屋の情報", "Room info"), t)
@@ -1326,6 +1344,7 @@ fn render_message(
     });
     let sender_avatar = this.media_image(&m.sender_avatar, Some((96, 96)));
     let (menu_view, menu_room, menu_item) = (view.clone(), room_id.to_string(), m.clone());
+    let (hover_view, hover_id) = (view.clone(), m.id.clone());
     let base = div()
         .id(SharedString::from(format!("msg-{}", m.id)))
         .group("msg")
@@ -1335,6 +1354,17 @@ fn render_message(
             d.bg(t.mention_bg).border_l_2().border_color(t.accent)
         })
         .hover(|s| s.bg(t.surface.opacity(0.6)))
+        .on_hover(move |hovered, _, cx| {
+            let id = hover_id.clone();
+            let hovered = *hovered;
+            hover_view.update(cx, |this, cx| {
+                if hovered {
+                    this.hover_msg(Some(id), true, cx);
+                } else if this.hovered_msg.as_deref() == Some(id.as_str()) {
+                    this.hover_msg(None, true, cx);
+                }
+            });
+        })
         .on_mouse_down(gpui::MouseButton::Right, move |ev, _, cx| {
             let kind = MenuKind::Message {
                 room_id: menu_room.clone(),
@@ -1380,6 +1410,7 @@ fn render_message(
         MessageLayout::Bubble => {
             let own = m.is_own;
             base.py_0p5()
+                .when(own, |d| d.pt(px(30.)))
                 .flex()
                 .when(own, |d| d.flex_row_reverse())
                 .items_end()
@@ -1494,10 +1525,28 @@ fn message_toolbar(
     // 吹き出し表示で自分のメッセージは右寄せなので、ツールバーが本文に被らないよう上へ逃がす
     let bubble_own =
         own && this.settings.appearance.layout == MessageLayout::Bubble;
-    let mut bar = div()
+    let wrap = div()
+        .id(SharedString::from(format!("toolbar-{}", m.id)))
         .absolute()
-        .top(if bubble_own { px(-46.) } else { px(-14.) })
+        .top(if bubble_own { px(0.) } else { px(-14.) })
         .right(px(16.))
+        .w(px(280.))
+        .h(px(44.))
+        .flex()
+        .justify_end()
+        .items_start()
+        .occlude()
+        .when(this.hovered_msg.as_deref() != Some(m.id.as_str()), |d| d.hidden())
+        .on_hover({
+            let (v, id) = (view.clone(), m.id.clone());
+            move |hovered, _, cx| {
+                if *hovered {
+                    let id = id.clone();
+                    v.update(cx, |this, cx| this.hover_msg(Some(id), true, cx));
+                }
+            }
+        });
+    let mut bar = div()
         .flex()
         .gap_0p5()
         .p_0p5()
@@ -1505,9 +1554,7 @@ fn message_toolbar(
         .bg(t.surface)
         .border_1()
         .border_color(t.border)
-        .shadow_md()
-        .invisible()
-        .group_hover("msg", |s| s.visible());
+        .shadow_md();
     if can_act {
         let (v, rid, iid, eid) = (
             view.clone(),
@@ -1591,7 +1638,7 @@ fn message_toolbar(
     }
     let _ = this;
     let (v, rid, item) = (view.clone(), room_id.to_string(), m.clone());
-    bar.child(
+    bar = bar.child(
         icon_button(
             SharedString::from(format!("more-{}", m.id)),
             Icon::More,
@@ -1612,7 +1659,8 @@ fn message_toolbar(
                 cx.notify();
             });
         }),
-    )
+    );
+    wrap.child(bar)
 }
 
 fn failed_row(

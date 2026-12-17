@@ -118,6 +118,19 @@ pub enum Modal {
         media: MediaRef,
         name: String,
     },
+    RoomSearch,
+    #[allow(dead_code)]
+    PinnedList,
+    PasteImage {
+        image: Option<std::sync::Arc<gpui::RenderImage>>,
+        bytes: std::sync::Arc<Vec<u8>>,
+        extension: String,
+    },
+    Forward(Box<MessageItem>),
+    StickerPicker,
+    EditRoom { room_id: RoomId, name: String, topic: String },
+    #[allow(dead_code)]
+    RoomFiles, 
     ConfirmRedact {
         room_id: RoomId,
         item_id: String,
@@ -145,6 +158,11 @@ pub enum MenuKind {
     Member {
         room_id: RoomId,
         user_id: UserId,
+    },
+    Pinned {
+        room_id: RoomId,
+        event_id: String,
+        item: Option<Box<MessageItem>>,
     },
     CallMic,
     CallCamera,
@@ -269,12 +287,22 @@ pub struct AppView {
     pub typing: HashMap<RoomId, Vec<String>>,
     pub typing_sent: Option<(RoomId, Instant)>,
     pub show_info: bool,
+    pub info_files: bool,
+    pub info_pinned: bool,
+    pub files_scroll: gpui::ScrollHandle,
+    pub image_zoom: f32,
+    pub image_pan: (f32, f32),
+    pub image_drag: Option<(f32, f32, f32, f32, bool)>,
+    pub hovered_msg: Option<String>,
+    pub hover_gen: u64,
+    pub history_loaded: std::collections::HashSet<String>,
     pub room_details: HashMap<RoomId, RoomDetails>,
     pub media: HashMap<String, MediaState>,
     pub video: Option<crate::video::VideoPlayer>,
     pub link_previews: HashMap<String, Option<LinkPreview>>,
     pub sync: SyncStatus,
     pub user_results: Vec<UserSearchResult>,
+    pub image_packs: Vec<ImagePack>,
 
     pub modal: Option<Modal>,
     pub menu: Option<OpenMenu>,
@@ -491,12 +519,22 @@ impl AppView {
             typing: HashMap::new(),
             typing_sent: None,
             show_info: false,
+            info_files: false,
+            info_pinned: false,
+            files_scroll: gpui::ScrollHandle::new(),
+            image_zoom: 1.0,
+            image_pan: (0.0, 0.0),
+            image_drag: None,
+            hovered_msg: None,
+            hover_gen: 0,
+            history_loaded: std::collections::HashSet::new(),
             room_details: HashMap::new(),
             media: HashMap::new(),
             video: None,
             link_previews: HashMap::new(),
             sync: SyncStatus::Idle,
             user_results: Vec::new(),
+            image_packs: Vec::new(),
             modal: None,
             menu: None,
             toasts: Vec::new(),
@@ -1138,6 +1176,14 @@ impl AppView {
             CoreEvent::Info(s) => self.toast(s, false, cx),
             CoreEvent::Error(e) => self.toast(e, true, cx),
             CoreEvent::JoinedRoom(room) => self.select_room(room, window, cx),
+            CoreEvent::ImagePacks(packs) => {
+                for p in &packs {
+                    for img in &p.images {
+                        self.request_media(img.media.clone(), Some((96, 96)));
+                    }
+                }
+                self.image_packs = packs;
+            }
             CoreEvent::UserSearch { term, results } => {
                 let current = self.inputs.modal_a.read(cx).text().trim().to_string();
                 if current == term.trim() {
@@ -1502,6 +1548,27 @@ impl AppView {
     }
 
     /// 返信元メッセージへスクロールする（Element と同じ）
+    pub fn hover_msg(&mut self, id: Option<String>, immediate: bool, cx: &mut Context<Self>) {
+        self.hover_gen += 1;
+        let generation = self.hover_gen;
+        if immediate {
+            if self.hovered_msg != id {
+                self.hovered_msg = id;
+                cx.notify();
+            }
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.hover_gen == generation && this.hovered_msg != id {
+                    this.hovered_msg = id;
+                    cx.notify();
+                }
+            });
+        }).detach();
+    }
+
     pub fn jump_to_event(&mut self, room_id: &str, event_id: &str, cx: &mut Context<Self>) {
         let pos = self.timelines.get(room_id).and_then(|snap| {
             snap.entries.iter().position(|e| {
@@ -1601,6 +1668,39 @@ impl AppView {
                     self.begin_edit(m, window, cx);
                 }
             }
+            InputEvent::PasteImage { bytes, extension } => {
+                if self.selected_room.is_some() {
+                    let image = match crate::media::decode(bytes, 800, false) { Some(crate::media::MediaState::Ready(r)) => Some(r), _ => None };
+                    self.open_modal(Modal::PasteImage { image, bytes: std::sync::Arc::new(bytes.clone()), extension: extension.clone() }, window, cx);
+                }
+                if let Some(room) = None::<String> {
+                    let ext: String = extension
+                        .chars()
+                        .filter(|c| c.is_ascii_alphanumeric())
+                        .collect();
+                    let ext = if ext.is_empty() { "png".to_string() } else { ext };
+                    let path = std::env::temp_dir().join(format!(
+                        "plkj-paste-{}-{}.{}",
+                        std::process::id(),
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis())
+                            .unwrap_or(0),
+                        ext
+                    ));
+                    match std::fs::write(&path, bytes) {
+                        Ok(()) => {
+                            self.core.send(Command::SendFile {
+                                room_id: room,
+                                path,
+                            });
+                        }
+                        Err(e) => {
+                            self.toast(format!("画像を送信できませんでした: {e}"), true, cx);
+                        }
+                    }
+                }
+            }
             InputEvent::Changed => {
                 if self.settings.preferences.send_typing
                     && let Some(room) = self.selected_room.clone()
@@ -1694,6 +1794,26 @@ impl AppView {
             offset_in_item: px(0.),
         });
         cx.notify();
+    }
+
+    pub fn pick_room_avatar(&mut self, room_id: RoomId, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(t!("選択", "Choose").into()),
+        });
+        let core = self.core.clone();
+        cx.spawn(async move |this, cx| match rx.await {
+            Ok(Ok(Some(paths))) => {
+                if let Some(path) = paths.into_iter().next() {
+                    core.send(Command::SetRoomAvatar { room_id, path });
+                }
+            }
+            Ok(Err(e)) => dialog_failed(&this, cx, e),
+            _ => {}
+        })
+        .detach();
     }
 
     pub fn pick_and_send_files(&mut self, cx: &mut Context<Self>) {
@@ -1793,6 +1913,10 @@ impl AppView {
             i.update(cx, |i, cx| i.clear(cx));
         }
         let (pa, pb): (&str, &str) = match &modal {
+            Modal::EditRoom { .. } => (
+                t!("部屋の名前", "Room name"),
+                t!("トピック", "Topic"),
+            ),
             Modal::CreateRoom { .. } => (
                 t!("部屋の名前", "Room name"),
                 t!("トピック（任意）", "Topic (optional)"),
@@ -1812,13 +1936,25 @@ impl AppView {
                 "",
             ),
             Modal::KickBan { .. } => (t!("理由（任意）", "Reason (optional)"), ""),
+            Modal::RoomSearch => (
+                t!("この部屋のメッセージを検索", "Search messages in this room"),
+                "",
+            ),
             Modal::EmojiPicker { .. } => (
                 t!("絵文字を検索（例: smile）", "Search emoji (e.g. smile)"),
                 "",
             ),
             _ => ("", ""),
         };
+        if let Modal::EditRoom { name, topic, .. } = &modal {
+            let (name, topic) = (name.clone(), topic.clone());
+            self.inputs.modal_a.update(cx, |i, cx| i.set_text(&name, cx));
+            self.inputs.modal_b.update(cx, |i, cx| i.set_text(&topic, cx));
+        }
         if let Modal::ImageView { media: m, .. } = &modal {
+            self.image_zoom = 1.0;
+            self.image_pan = (0.0, 0.0);
+            self.image_drag = None;
             self.request_media(m.clone(), None);
         }
         if let Modal::VideoView { media: m, .. } = &modal {
@@ -1963,6 +2099,25 @@ impl AppView {
                 }
                 self.core.send(Command::ResetIdentity { password: pw });
                 self.inputs.password.update(cx, |i, cx| i.clear(cx));
+            }
+            Modal::EditRoom { room_id, name, topic } => {
+                if !a.is_empty() && a != name {
+                    self.core.send(Command::SetRoomName { room_id: room_id.clone(), name: a });
+                }
+                if b != topic {
+                    self.core.send(Command::SetRoomTopic { room_id, topic: b });
+                }
+            }
+            Modal::PasteImage { bytes, extension, .. } => {
+                if let Some(room) = self.selected_room.clone() {
+                    let ext: String = extension.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+                    let ext = if ext.is_empty() { "png".to_string() } else { ext };
+                    let path = std::env::temp_dir().join(format!("plkj-paste-{}-{}.{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0), ext));
+                    match std::fs::write(&path, bytes.as_slice()) {
+                        Ok(()) => self.core.send(Command::SendFile { room_id: room, path }),
+                        Err(e) => self.toast(format!("画像を送信できませんでした: {e}"), true, cx),
+                    }
+                }
             }
             Modal::ConfirmLeave(room_id) => self.core.send(Command::LeaveRoom(room_id)),
             Modal::ConfirmLogout { .. } => self.core.send(Command::Logout),

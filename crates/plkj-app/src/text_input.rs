@@ -100,6 +100,10 @@ pub enum InputEvent {
     Escape,
     /// 空のときに ↑（直前の自分のメッセージを編集する用）
     UpOnEmpty,
+    PasteImage {
+        bytes: Vec<u8>,
+        extension: String,
+    },
 }
 
 pub struct TextInput {
@@ -464,7 +468,19 @@ impl TextInput {
     }
 
     fn paste(&mut self, _: &Paste, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+        let Some(item) = cx.read_from_clipboard() else {
+            return;
+        };
+        for entry in item.entries() {
+            if let gpui::ClipboardEntry::Image(image) = entry {
+                cx.emit(InputEvent::PasteImage {
+                    bytes: image.bytes.clone(),
+                    extension: image.format.extension().to_string(),
+                });
+                return;
+            }
+        }
+        if let Some(text) = item.text() {
             self.replace_text_in_range(None, &text, window, cx);
         }
     }

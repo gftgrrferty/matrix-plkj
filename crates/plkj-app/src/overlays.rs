@@ -111,6 +111,10 @@ impl AppView {
                 .child(self.user_result_list(Some(room_id), &t, cx))
                 .child(self.ok_cancel(t!("招待", "Invite"), ButtonKind::Primary, &t, cx))
                 .into_any_element(),
+            Modal::PasteImage { image, .. } => modal_frame(t!("画像を送信", "Send image"), px(520.), &t)
+                .when_some(image, |d, r| d.child(img(r).max_w(px(470.)).max_h(px(420.)).object_fit(gpui::ObjectFit::Contain).rounded_md()))
+                .child(self.ok_cancel(t!("送信", "Send"), ButtonKind::Primary, &t, cx))
+                .into_any_element(),
             Modal::ConfirmLeave(room_id) => {
                 let name = self.rooms.iter().find(|r| r.room_id == room_id).map(|r| r.name.clone()).unwrap_or_default();
                 modal_frame(t!("部屋から退出", "Leave room"), px(440.), &t)
@@ -286,6 +290,162 @@ impl AppView {
                 }
                 modal_frame(t!("リアクション", "Reactions"), px(420.), &t).child(field(None, self.inputs.modal_a.clone(), &t)).child(grid).into_any_element()
             }
+            Modal::EditRoom { .. } => modal_frame(t!("部屋を編集", "Edit room"), px(460.), &t)
+                .child(field(Some(t!("名前", "Name")), self.inputs.modal_a.clone(), &t))
+                .child(field(Some(t!("トピック", "Topic")), self.inputs.modal_b.clone(), &t))
+                .child(self.ok_cancel(t!("保存", "Save"), ButtonKind::Primary, &t, cx))
+                .into_any_element(),
+            Modal::RoomFiles => {
+                let room_id = self.selected_room.clone().unwrap_or_default();
+                let mut list = div().id("room-files").flex().flex_col().gap_1().max_h(px(420.)).overflow_y_scroll();
+                let mut count = 0;
+                if let Some(snap) = self.timelines.get(&room_id).cloned() {
+                    for e in snap.entries.iter().rev() {
+                        if let plkj_core::model::TimelineEntry::Message(m) = e {
+                            let label = match &m.body {
+                                plkj_core::model::MessageBody::Image { caption, .. } => Some(caption.clone()),
+                                plkj_core::model::MessageBody::Video { caption, .. } => Some(caption.clone()),
+                                plkj_core::model::MessageBody::Audio { caption, .. } => Some(caption.clone()),
+                                plkj_core::model::MessageBody::File { filename, .. } => Some(filename.clone()),
+                                _ => None,
+                            };
+                            if let Some(label) = label {
+                                count += 1;
+                                let (rid, eid) = (room_id.clone(), m.event_id.clone().unwrap_or_default());
+                                list = list.child(div().id(SharedString::from(format!("file-{eid}"))).flex().items_center().gap_2().px_2().py_1p5().rounded_md().cursor_pointer().hover(|s| s.bg(t.hover)).on_click(cx.listener(move |this, _, window, cx| { this.modal = None; this.jump_to_event(&rid, &eid, cx); this.inputs.composer.update(cx, |i, cx| i.focus(window, cx)); })).child(icon(Icon::File, px(16.), t.text_muted)).child(div().flex_1().min_w_0().truncate().child(label)).child(div().text_xs().text_color(t.text_faint).child(m.sender_name.clone())));
+                            }
+                        }
+                    }
+                }
+                if count == 0 { list = list.child(text_block(t!("読み込み済みのファイルはありません", "No loaded files"), &t)); }
+                modal_frame(t!("ファイル", "Files"), px(520.), &t).child(list).into_any_element()
+            }
+            Modal::StickerPicker => {
+                let room_id = self.selected_room.clone().unwrap_or_default();
+                let mut content = div().id("sticker-list").flex().flex_col().gap_3().max_h(px(420.)).overflow_y_scroll();
+                if self.image_packs.is_empty() {
+                    content = content.child(text_block(t!("この部屋・スペースに絵文字パックがありません（読み込み中の場合もあります）", "No image packs in this room or spaces (may still be loading)"), &t));
+                }
+                for pack in self.image_packs.clone() {
+                    let mut grid = div().flex().flex_wrap().gap_1();
+                    for image in &pack.images {
+                        let (rid, body, media, code, sticker) = (room_id.clone(), image.body.clone(), image.media.clone(), image.shortcode.clone(), image.sticker);
+                        let thumb = self.media_image(&Some(image.media.clone()), Some((96, 96)));
+                        grid = grid.child(
+                            div().id(SharedString::from(format!("pack-{}-{}", pack.name, image.shortcode)))
+                                .size(px(56.)).flex().items_center().justify_center().rounded_md().cursor_pointer().hover(|s| s.bg(t.hover))
+                                .tooltip(crate::widgets::tooltip(format!(":{}:", image.shortcode)))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    if sticker {
+                                        this.core.send(Command::SendSticker { room_id: rid.clone(), body: body.clone(), media: media.clone() });
+                                        this.modal = None;
+                                    } else {
+                                        this.inputs.composer.update(cx, |i, cx| { i.insert(&format!(":{code}: "), cx); i.focus(window, cx); });
+                                        this.modal = None;
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(match thumb {
+                                    Some(r) => img(ImageSource::Render(r)).size(px(48.)).object_fit(ObjectFit::Contain).into_any_element(),
+                                    None => div().text_xs().child(format!(":{}:", image.shortcode)).into_any_element(),
+                                }),
+                        );
+                    }
+                    content = content.child(div().flex().flex_col().gap_1().child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(t.text_muted).child(pack.name.clone())).child(grid));
+                }
+                modal_frame(t!("ステッカー・カスタム絵文字", "Stickers and custom emoji"), px(520.), &t).child(content).into_any_element()
+            }
+            Modal::Forward(item) => {
+                let (media, filename) = match &item.body {
+                    MessageBody::Image { media, caption, .. } | MessageBody::Video { media, caption, .. } | MessageBody::Audio { media, caption } => (Some(media.clone()), caption.clone()),
+                    MessageBody::File { media, filename, .. } => (Some(media.clone()), filename.clone()),
+                    MessageBody::Sticker { media, body } => (Some(media.clone()), body.clone()),
+                    _ => (None, String::new()),
+                };
+                let body = item.plain_body.clone();
+                let mut list = div().id("forward-list").flex().flex_col().gap_1().max_h(px(360.)).overflow_y_scroll();
+                for r in self.rooms.iter().filter(|r| r.membership == Membership::Joined && !r.is_space) {
+                    let (rid, b, m, f) = (r.room_id.clone(), body.clone(), media.clone(), filename.clone());
+                    list = list.child(
+                        div().id(SharedString::from(format!("forward-{}", r.room_id)))
+                            .p_2().rounded_md().cursor_pointer().hover(|s| s.bg(t.hover))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.core.send(Command::Forward { room_id: rid.clone(), body: b.clone(), media: m.clone(), filename: f.clone() });
+                                this.modal = None;
+                                this.focus_handle.focus(window, cx);
+                                cx.notify();
+                            }))
+                            .child(div().text_sm().truncate().child(r.name.clone())),
+                    );
+                }
+                modal_frame(t!("転送先を選択", "Forward to"), px(440.), &t).child(list).into_any_element()
+            }
+            Modal::RoomSearch => {
+                let q = self.inputs.modal_a.read(cx).text().trim().to_lowercase();
+                let room_id = self.selected_room.clone().unwrap_or_default();
+                let mut list = div().id("room-search-list").flex().flex_col().gap_1().max_h(px(360.)).overflow_y_scroll();
+                if q.is_empty() {
+                    list = list.child(text_block(t!("読み込み済みのメッセージから検索します", "Searches loaded messages"), &t));
+                } else if let Some(snap) = self.timelines.get(&room_id) {
+                    let mut found = 0;
+                    for e in snap.entries.iter().rev() {
+                        let TimelineEntry::Message(m) = e else { continue };
+                        if !m.plain_body.to_lowercase().contains(&q) && !m.sender_name.to_lowercase().contains(&q) {
+                            continue;
+                        }
+                        found += 1;
+                        if found > 50 { break; }
+                        let (r, eid) = (room_id.clone(), m.event_id.clone().unwrap_or_default());
+                        list = list.child(
+                            div()
+                                .id(SharedString::from(format!("search-{}", m.id)))
+                                .p_2().rounded_md().cursor_pointer().hover(|s| s.bg(t.hover))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.modal = None;
+                                    this.jump_to_event(&r, &eid, cx);
+                                    this.focus_handle.focus(window, cx);
+                                }))
+                                .child(div().text_xs().text_color(t.text_muted).child(m.sender_name.clone()))
+                                .child(div().text_sm().truncate().child(m.plain_body.replace('\n', " "))),
+                        );
+                    }
+                    if found == 0 {
+                        list = list.child(text_block(t!("見つかりませんでした", "No results"), &t));
+                    }
+                }
+                modal_frame(t!("部屋内検索", "Search in room"), px(520.), &t).child(field(None, self.inputs.modal_a.clone(), &t)).child(list).into_any_element()
+            }
+            Modal::PinnedList => {
+                let room_id = self.selected_room.clone().unwrap_or_default();
+                let pinned = self.room_details.get(&room_id).map(|d| d.pinned_messages.clone()).unwrap_or_default();
+                let mut list = div().id("pinned-list").flex().flex_col().gap_1().max_h(px(360.)).overflow_y_scroll();
+                if pinned.is_empty() {
+                    list = list.child(text_block(t!("ピン留めされたメッセージはありません", "No pinned messages"), &t));
+                }
+                for pm in &pinned {
+                    let eid = &pm.event_id;
+                    let (r, e2) = (room_id.clone(), eid.clone());
+                    let sender = pm.sender.clone();
+                    let body = if pm.body.is_empty() {
+                        t!("（読み込めませんでした）", "(could not load)").to_string()
+                    } else {
+                        pm.body.replace('\n', " ")
+                    };
+                    list = list.child(
+                        div()
+                            .id(SharedString::from(format!("pinned-{eid}")))
+                            .p_2().rounded_md().cursor_pointer().hover(|s| s.bg(t.hover))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.modal = None;
+                                this.jump_to_event(&r, &e2, cx);
+                                this.focus_handle.focus(window, cx);
+                            }))
+                            .when(!sender.is_empty(), |d| d.child(div().text_xs().text_color(t.text_muted).child(sender)))
+                            .child(div().text_sm().truncate().child(body)),
+                    );
+                }
+                modal_frame(t!("ピン留め一覧", "Pinned messages"), px(520.), &t).child(list).into_any_element()
+            }
             Modal::ImageView { media, name } => {
                 let state = self.media.get(&crate::media::key(&media, None)).cloned();
                 // ウィンドウ内に全体が収まる大きさまで縮小する
@@ -300,7 +460,52 @@ impl AppView {
                     Some(MediaState::Ready(r)) => {
                         let s = r.size(0);
                         let (w, h) = fit_size(s.width.0 as f32, s.height.0 as f32);
-                        img(ImageSource::Render(r)).w(w).h(h).object_fit(ObjectFit::Contain).into_any_element()
+                        let zoom = self.image_zoom;
+                        let (zw, zh) = (w * zoom, h * zoom);
+                        let left = (max_w - zw) / 2.0 + px(self.image_pan.0);
+                        let top = (max_h - zh) / 2.0 + px(self.image_pan.1);
+                        div().relative().w(max_w).h(max_h).overflow_hidden().cursor_pointer()
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, ev: &gpui::MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.image_drag = Some((f32::from(ev.position.x), f32::from(ev.position.y), this.image_pan.0, this.image_pan.1, false));
+                            }))
+                            .on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, _, cx| {
+                                if let Some((sx, sy, px0, py0, _)) = this.image_drag {
+                                    let dx = f32::from(ev.position.x) - sx;
+                                    let dy = f32::from(ev.position.y) - sy;
+                                    if dx.abs() + dy.abs() > 4.0 {
+                                        this.image_pan = (px0 + dx, py0 + dy);
+                                        this.image_drag = Some((sx, sy, px0, py0, true));
+                                        cx.notify();
+                                    }
+                                }
+                            }))
+                            .on_mouse_up(MouseButton::Left, cx.listener(|this, ev: &gpui::MouseUpEvent, _, cx| {
+                                cx.stop_propagation();
+                                let moved = this.image_drag.map(|d| d.4).unwrap_or(false);
+                                this.image_drag = None;
+                                if !moved {
+                                    if this.image_zoom > 1.01 {
+                                        this.image_zoom = 1.0;
+                                        this.image_pan = (0.0, 0.0);
+                                    } else {
+                                        this.image_zoom = 2.5;
+                                    }
+                                    cx.notify();
+                                }
+                                let _ = ev;
+                            }))
+                            .on_scroll(cx.listener(|this, ev: &gpui::ScrollEvent, _, cx| {
+                                cx.stop_propagation();
+                                let dy = f32::from(ev.delta.pixel_delta(px(20.)).y);
+                                this.image_zoom = (this.image_zoom * (1.0 - dy * 0.002)).clamp(1.0, 5.0);
+                                if this.image_zoom <= 1.01 {
+                                    this.image_pan = (0.0, 0.0);
+                                }
+                                cx.notify();
+                            }))
+                            .child(div().absolute().left(left).top(top).child(img(ImageSource::Render(r)).w(zw).h(zh).object_fit(ObjectFit::Contain)))
+                            .into_any_element()
                     }
                     Some(MediaState::Animated(a)) => img(ImageSource::Image(a)).w(max_w).h(max_h).object_fit(ObjectFit::Contain).into_any_element(), 
                     Some(MediaState::Failed) => text_block(t!("画像を読み込めませんでした", "Could not load the image"), &t).into_any_element(),
@@ -814,6 +1019,7 @@ impl AppView {
             MenuKind::Room(room_id) => self.room_menu(room_id, &t, cx),
             MenuKind::Message { room_id, item } => self.message_menu(room_id, *item, &t, cx),
             MenuKind::Member { room_id, user_id } => self.member_menu(room_id, user_id, &t, cx),
+            MenuKind::Pinned { room_id, event_id, item } => self.pinned_menu(room_id, event_id, item, &t, cx), 
             MenuKind::CallMic => self.call_mic_menu(&t, cx),
             MenuKind::CallCamera => {
                 let d = self.call_ui.devices.clone();
@@ -1128,6 +1334,34 @@ impl AppView {
             .into_any_element()
     }
 
+    fn pinned_menu(&mut self, room_id: RoomId, event_id: String, item: Option<Box<MessageItem>>, t: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let (r, e) = (room_id.clone(), event_id.clone());
+        let mut f = menu_frame(t).child(menu_item("pm-view", Some(Icon::Eye), t!("タイムラインで表示", "View in timeline"), false, t).on_click(cx.listener(move |this, _, _, cx| {
+            this.menu = None;
+            this.jump_to_event(&r, &e, cx);
+        })));
+        let (r, e) = (room_id.clone(), event_id.clone());
+        f = f.child(menu_item("pm-unpin", Some(Icon::Pin), t!("ピン留めを外す", "Unpin"), false, t).on_click(cx.listener(move |this, _, _, cx| {
+            this.menu = None;
+            this.core.send(Command::Pin { room_id: r.clone(), event_id: e.clone(), pin: false });
+            cx.notify();
+        })));
+        if let Some(item) = item {
+            let it = item.clone();
+            f = f.child(menu_item("pm-forward", Some(Icon::Send), t!("転送", "Forward"), false, t).on_click(cx.listener(move |this, _, window, cx| {
+                this.open_modal(Modal::Forward(it.clone()), window, cx)
+            })));
+            let details = self.room_details.get(&room_id).cloned();
+            if item.is_own || details.as_ref().is_some_and(|d| d.own_power_level >= 50) {
+                let (r, i, e) = (room_id.clone(), item.id.clone(), item.event_id.clone());
+                f = f.child(menu_sep(t)).child(menu_item("pm-delete", Some(Icon::Trash), t!("削除", "Delete"), true, t).on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_modal(Modal::ConfirmRedact { room_id: r.clone(), item_id: i.clone(), event_id: e.clone() }, window, cx)
+                })));
+            }
+        }
+        f.into_any_element()
+    }
+
     fn message_menu(
         &mut self,
         room_id: RoomId,
@@ -1224,6 +1458,16 @@ impl AppView {
                     this.menu = None;
                     cx.notify();
                 })),
+            );
+        }
+        {
+            let it = item.clone();
+            f = f.child(
+                menu_item("mm-forward", Some(Icon::Send), t!("転送", "Forward"), false, t).on_click(
+                    cx.listener(move |this, _, window, cx| {
+                        this.open_modal(Modal::Forward(Box::new(it.clone())), window, cx)
+                    }),
+                ),
             );
         }
         let text = item.plain_body.clone();

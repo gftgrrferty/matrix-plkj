@@ -116,6 +116,31 @@ pub enum Command {
         room_id: RoomId,
         path: PathBuf,
     },
+    Forward {
+        room_id: RoomId,
+        body: String,
+        media: Option<MediaRef>,
+        filename: String,
+    },
+    SetRoomAvatar {
+        room_id: RoomId,
+        path: PathBuf,
+    },
+    LoadImagePacks(RoomId),
+    LoadRoomHistory(RoomId), 
+    SetRoomName {
+        room_id: RoomId,
+        name: String,
+    },
+    SetRoomTopic {
+        room_id: RoomId,
+        topic: String,
+    },
+    SendSticker {
+        room_id: RoomId,
+        body: String,
+        media: MediaRef,
+    },
     SaveMedia {
         media: MediaRef,
         dest: PathBuf,
@@ -258,6 +283,7 @@ pub enum CoreEvent {
     /// 新しく生成されたリカバリーキー。表示のみで保存しない。
     RecoveryKey(RecoveryKeyDisplay),
     IgnoredUsers(Vec<UserId>),
+    ImagePacks(Vec<ImagePack>),
     Profile {
         display_name: Option<String>,
         avatar: Option<MediaRef>,
@@ -567,6 +593,18 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
                 }
                 None => content,
             };
+            let content = if !has_fence && body.contains(':') {
+                match fetch_image_packs(inner, &room_id).await {
+                    Ok(packs) => match emoticon_html(&body, &packs) {
+                        Some(html) => RoomMessageEventContentWithoutRelation::text_html(body.clone(), html)
+                            .add_mentions(mentions_from_body(&body)),
+                        None => content,
+                    },
+                    Err(_) => content,
+                }
+            } else {
+                content
+            };
             if let Some(reply) = reply_to.and_then(|e| e.parse::<OwnedEventId>().ok()) {
                 tl.send_reply(content, reply).await?;
             } else {
@@ -691,6 +729,27 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
             tl.send_attachment(path, mime, config).await?;
             Ok(())
         }
+        Command::Forward { room_id, body, media, filename } => {
+            forward_message(inner, &room_id, &body, media, &filename).await
+        }
+        Command::SetRoomAvatar { room_id, path } => {
+            set_room_avatar(inner, &room_id, &path).await
+        }
+        Command::LoadImagePacks(room_id) => load_image_packs(inner, &room_id).await,
+        Command::LoadRoomHistory(room_id) => {
+            let tl = timeline(inner, &room_id).await?;
+            for _ in 0..40 {
+                if tl.paginate_backwards(50).await? {
+                    break;
+                }
+            }
+            Ok(())
+        }
+        Command::SetRoomName { room_id, name } => set_room_name(inner, &room_id, name).await,
+        Command::SetRoomTopic { room_id, topic } => set_room_topic(inner, &room_id, &topic).await,
+        Command::SendSticker { room_id, body, media } => {
+            send_sticker(inner, &room_id, &body, &media).await
+        }
         Command::SaveMedia { media, dest } => {
             let client = inner
                 .client()
@@ -787,11 +846,25 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
                 .await
                 .ok_or_else(|| anyhow::anyhow!(t!("ルームが見つかりません", "Room not found")))?;
             let eid: OwnedEventId = event_id.parse()?;
-            if pin {
-                room.pin_event(&eid).await?;
-            } else {
-                room.unpin_event(&eid).await?;
+            // 同期でピン一覧が来ていないため、サーバーの現在値に対して付け外しする
+            let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
+            let req = matrix_sdk::ruma::api::client::state::get_state_event_for_key::v3::Request::new(room.room_id().to_owned(), matrix_sdk::ruma::events::StateEventType::RoomPinnedEvents, String::new());
+            let mut ids: Vec<OwnedEventId> = Vec::new();
+            if let Ok(resp) = client.send(req).await {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(resp.event_or_content.get()) {
+                    if let Some(arr) = v["pinned"].as_array() {
+                        ids = arr.iter().filter_map(|e| e.as_str()).filter_map(|s| s.parse().ok()).collect();
+                    }
+                }
             }
+            if pin {
+                if !ids.contains(&eid) {
+                    ids.push(eid);
+                }
+            } else {
+                ids.retain(|e| e != &eid);
+            }
+            room.send_state_event(matrix_sdk::ruma::events::room::pinned_events::RoomPinnedEventsEventContent::new(ids)).await?;
             load_room_details(inner, &room_id).await
         }
         Command::CreateRoom {
@@ -1548,6 +1621,46 @@ async fn emit_timeline(
 
 /// 本文中の `@user:server` からメンション情報を作る（m.mentions）
 /// メンション入り本文をHTML化する（ピル表示用）。body側は名前だけに圧縮
+fn emoticon_html(body: &str, packs: &[ImagePack]) -> Option<String> {
+    let mut map: HashMap<&str, &PackImage> = HashMap::new();
+    for p in packs {
+        for img in &p.images {
+            if img.emoticon {
+                map.entry(img.shortcode.as_str()).or_insert(img);
+            }
+        }
+    }
+    if map.is_empty() {
+        return None;
+    }
+    let mut html = String::new();
+    let mut rest = body;
+    let mut found = false;
+    while let Some(start) = rest.find(':') {
+        let after = &rest[start + 1..];
+        let Some(end) = after.find(':') else { break };
+        let code = &after[..end];
+        if let Some(img) = map.get(code) {
+            html.push_str(&escape_html(&rest[..start]));
+            html.push_str(&format!("<img data-mx-emoticon height=\"32\" src=\"{}\" alt=\":{}:\" title=\":{}:\" />", img.media.uri, code, code));
+            found = true;
+            rest = &after[end + 1..];
+        } else {
+            html.push_str(&escape_html(&rest[..start + 1]));
+            rest = after;
+        }
+    }
+    if !found {
+        return None;
+    }
+    html.push_str(&escape_html(rest));
+    Some(html.replace('\n', "<br>"))
+}
+
+fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
 fn mention_html(body: &str) -> Option<(String, String)> {
     use std::sync::LazyLock;
     static RE: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -1795,6 +1908,127 @@ fn attach_parents(mut summaries: Vec<RoomSummary>, spaces: &[SpaceSummary]) -> V
     summaries
 }
 
+async fn forward_message(inner: &Arc<Inner>, room_id: &str, body: &str, media: Option<MediaRef>, filename: &str) -> anyhow::Result<()> {
+    let tl = timeline(inner, room_id).await?;
+    if let Some(media) = media {
+        let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
+        let source = media_source(&media).ok_or_else(|| anyhow::anyhow!(t!("不正なメディア", "Invalid media")))?;
+        let bytes = client.media().get_media_content(&MediaRequestParameters { source, format: MediaFormat::File }, true).await?;
+        let safe: String = filename.chars().map(|c| if matches!(c, '/' | '\\' | ':') { '_' } else { c }).collect();
+        let safe = if safe.is_empty() { "file".to_string() } else { safe };
+        let path = std::env::temp_dir().join(format!("plkj-forward-{}-{safe}", std::process::id()));
+        tokio::fs::write(&path, bytes).await?;
+        let mime = mime_guess::from_path(&path).first_or_octet_stream();
+        tl.send_attachment(path.clone(), mime, AttachmentConfig::default()).await?;
+        let _ = tokio::fs::remove_file(&path).await;
+    } else {
+        let content = RoomMessageEventContentWithoutRelation::text_plain(body);
+        tl.send(RoomMessageEventContent::from(content).into()).await?;
+    }
+    inner.emit(CoreEvent::Info(t!("転送しました", "Forwarded").to_string()));
+    Ok(())
+}
+
+async fn set_room_name(inner: &Arc<Inner>, room_id: &str, name: String) -> anyhow::Result<()> {
+    let room = room_by_id(inner, room_id).await.ok_or_else(|| anyhow::anyhow!("room not found"))?;
+    room.set_name(name).await?;
+    load_room_details(inner, room_id).await
+}
+
+async fn set_room_topic(inner: &Arc<Inner>, room_id: &str, topic: &str) -> anyhow::Result<()> {
+    let room = room_by_id(inner, room_id).await.ok_or_else(|| anyhow::anyhow!("room not found"))?;
+    room.set_room_topic(topic).await?;
+    load_room_details(inner, room_id).await
+}
+
+async fn set_room_avatar(inner: &Arc<Inner>, room_id: &str, path: &std::path::Path) -> anyhow::Result<()> {
+    let room = room_by_id(inner, room_id).await.ok_or_else(|| anyhow::anyhow!(t!("ルームが見つかりません", "Room not found")))?;
+    let data = tokio::fs::read(path).await?;
+    let mime = mime_guess::from_path(path).first_or_octet_stream();
+    if mime.type_() != mime::IMAGE {
+        anyhow::bail!(t!("画像ファイルを選択してください", "Choose an image file"));
+    }
+    let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
+    let response = client.media().upload(&mime, data, None).await?;
+    room.set_avatar_url(&response.content_uri, None).await?;
+    load_room_details(inner, room_id).await?;
+    inner.emit(CoreEvent::Info(t!("部屋のアイコンを変更しました", "Room avatar updated").to_string()));
+    Ok(())
+}
+
+fn parse_image_pack(v: &serde_json::Value, fallback_name: &str) -> Option<ImagePack> {
+    let content = v.get("content").unwrap_or(v);
+    let images_obj = content.get("images")?.as_object()?;
+    let pack = content.get("pack");
+    let name = pack.and_then(|p| p["display_name"].as_str()).unwrap_or(fallback_name).to_string();
+    let pack_usage: Vec<String> = pack.and_then(|p| p["usage"].as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+    let mut images = Vec::new();
+    for (shortcode, img) in images_obj {
+        let Some(url) = img["url"].as_str() else { continue };
+        let usage: Vec<String> = img["usage"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_else(|| pack_usage.clone());
+        images.push(PackImage {
+            shortcode: shortcode.clone(),
+            body: img["body"].as_str().unwrap_or(shortcode).to_string(),
+            media: media_ref_from_mxc(url.into()),
+            sticker: usage.is_empty() || usage.iter().any(|u| u == "sticker"),
+            emoticon: usage.is_empty() || usage.iter().any(|u| u == "emoticon"),
+        });
+    }
+    images.sort_by(|a, b| a.shortcode.cmp(&b.shortcode));
+    (!images.is_empty()).then_some(ImagePack { name, images })
+}
+
+async fn fetch_image_packs(inner: &Arc<Inner>, room_id: &str) -> anyhow::Result<Vec<ImagePack>> {
+    let client = inner.client().await.ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
+    let mut packs = Vec::new();
+    let mut rooms = Vec::new();
+    if let Some(r) = room_by_id(inner, room_id).await {
+        rooms.push(r);
+    }
+    for r in client.joined_rooms() {
+        if r.is_space() {
+            rooms.push(r);
+        }
+    }
+    for room in &rooms {
+        for ty in ["im.ponies.room_emotes", "m.image_pack"] {
+            let req = matrix_sdk::ruma::api::client::state::get_state_event_for_key::v3::Request::new(room.room_id().to_owned(), ty.into(), String::new());
+            if let Ok(resp) = client.send(req).await {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(resp.event_or_content.get()) {
+                    if let Some(p) = parse_image_pack(&v, &room.name().unwrap_or_default()) {
+                        packs.push(p);
+                    }
+                }
+            }
+        }
+    }
+    if let Ok(Some(raw)) = client.account().account_data_raw("im.ponies.user_emotes".into()).await {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(raw.json().get()) {
+            if let Some(p) = parse_image_pack(&v, "マイ絵文字") {
+                packs.push(p);
+            }
+        }
+    }
+    Ok(packs)
+}
+
+async fn load_image_packs(inner: &Arc<Inner>, room_id: &str) -> anyhow::Result<()> {
+    let packs = fetch_image_packs(inner, room_id).await?;
+    inner.emit(CoreEvent::ImagePacks(packs));
+    Ok(())
+}
+
+async fn send_sticker(inner: &Arc<Inner>, room_id: &str, body: &str, media: &MediaRef) -> anyhow::Result<()> {
+    let tl = timeline(inner, room_id).await?;
+    let content = matrix_sdk::ruma::events::sticker::StickerEventContent::new(
+        body.to_string(),
+        matrix_sdk::ruma::events::room::ImageInfo::default(),
+        media.uri.as_str().into(),
+    );
+    tl.send(content.into()).await?;
+    Ok(())
+}
+
 async fn load_room_details(inner: &Arc<Inner>, room_id: &str) -> anyhow::Result<()> {
     let room = room_by_id(inner, room_id)
         .await
@@ -1841,6 +2075,46 @@ async fn load_room_details(inner: &Arc<Inner>, room_id: &str) -> anyhow::Result<
             )
         })
         .unwrap_or(false);
+    let mut pinned_ids = room.pinned_event_ids().unwrap_or_default();
+    if pinned_ids.is_empty() {
+        if let Some(client) = inner.client().await {
+            let req = matrix_sdk::ruma::api::client::state::get_state_event_for_key::v3::Request::new(room.room_id().to_owned(), matrix_sdk::ruma::events::StateEventType::RoomPinnedEvents, String::new());
+            match client.send(req).await {
+                Ok(resp) => {
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(resp.event_or_content.get()) {
+                        if let Some(arr) = v["pinned"].as_array() {
+                            pinned_ids = arr.iter().filter_map(|e| e.as_str()).filter_map(|s| matrix_sdk::ruma::EventId::parse(s).ok()).collect();
+                        }
+                    }
+                }
+                Err(e) => tracing::warn!("pinned fetch failed: {e}"),
+            }
+        }
+    }
+    let mut pinned_messages = Vec::new(); 
+    for eid in &pinned_ids {
+        let mut sender = String::new();
+        let mut body = String::new();
+        if let Ok(ev) = room.event(eid, None).await {
+            let raw = ev.raw();
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(raw.json().get()) {
+                sender = v["sender"].as_str().unwrap_or_default().to_string();
+                body = v["content"]["body"]
+                    .as_str()
+                    .or_else(|| v["content"]["filename"].as_str())
+                    .unwrap_or_default()
+                    .to_string();
+            }
+        }
+        if let Some(m) = list.iter().find(|m| m.user_id == sender) {
+            sender = m.display_name.clone();
+        }
+        pinned_messages.push(PinnedMessage {
+            event_id: eid.to_string(),
+            sender,
+            body,
+        });
+    }
     let details = RoomDetails {
         room_id: room_id.to_string(),
         name: room
@@ -1856,12 +2130,8 @@ async fn load_room_details(inner: &Arc<Inner>, room_id: &str) -> anyhow::Result<
         is_dm: room.is_direct().await.unwrap_or(false),
         joined_count: room.joined_members_count(),
         members: list,
-        pinned: room
-            .pinned_event_ids()
-            .unwrap_or_default()
-            .iter()
-            .map(|e| e.to_string())
-            .collect(),
+        pinned: pinned_ids.iter().map(|e| e.to_string()).collect(),
+        pinned_messages,
         own_power_level: own
             .as_ref()
             .map(|m| power_to_i64(m.power_level()))
@@ -1870,6 +2140,7 @@ async fn load_room_details(inner: &Arc<Inner>, room_id: &str) -> anyhow::Result<
         can_ban: own.as_ref().map(|m| m.can_ban()).unwrap_or(false),
         can_invite: own.as_ref().map(|m| m.can_invite()).unwrap_or(false),
         can_pin,
+        history_visibility: room.history_visibility().map(|h| format!("{h:?}")),
     };
     inner.emit(CoreEvent::RoomDetails(Box::new(details)));
     Ok(())
