@@ -1,0 +1,9 @@
+# LiveKit の libwebrtc（ビルド済み）は静的 CRT（/MT）でビルドされている。
+# Rust と cc クレートでビルドする C/C++ も静的 CRT にそろえないと、
+# リンク時に RuntimeLibrary の不一致（LNK2038）と多重定義（LNK2005）になる。
+# 静的 CRT なので、配布先に VC++ 再頒布パッケージを入れる必要もない。
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
