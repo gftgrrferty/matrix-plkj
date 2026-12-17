@@ -527,7 +527,7 @@ pub fn highlight_code(code: &str, language: Option<&str>) -> Vec<Vec<(String, Co
             }
             if c.is_alphabetic() || c == '_' || c == '$' {
                 let start = i;
-                while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
+                while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_' || chars[i] == '$') {
                     i += 1;
                 }
                 let word: String = chars[start..i].iter().collect();
@@ -597,6 +597,12 @@ mod tests {
                 .as_deref(),
             Some("https://ok.example/")
         );
+    }
+
+    #[test]
+    fn highlight_dollar_terminates() {
+        let lines = highlight_code("$x = $; echo $HOME", Some("sh"));
+        assert_eq!(lines.len(), 1);
     }
 
     #[test]
