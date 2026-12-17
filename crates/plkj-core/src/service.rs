@@ -2140,7 +2140,7 @@ async fn load_room_details(inner: &Arc<Inner>, room_id: &str) -> anyhow::Result<
         can_ban: own.as_ref().map(|m| m.can_ban()).unwrap_or(false),
         can_invite: own.as_ref().map(|m| m.can_invite()).unwrap_or(false),
         can_pin,
-        history_visibility: room.history_visibility().map(|h| format!("{h:?}")),
+        history_visibility: room.history_visibility().map(|h| h.as_str().to_owned()),
     };
     inner.emit(CoreEvent::RoomDetails(Box::new(details)));
     Ok(())
