@@ -1208,8 +1208,19 @@ impl AppView {
             } else {
                 // 中身が変わったので全項目を測り直す（スクロール位置は下端基準で保たれる）
                 let top = self.timeline_list.logical_scroll_top();
+                let own_appended = len > self.timeline_len
+                    && matches!(
+                        snap.entries.last(),
+                        Some(TimelineEntry::Message(m)) if m.is_own
+                    );
                 self.timeline_list.reset(len);
-                if len >= self.timeline_len && top.item_ix > 0 {
+                if own_appended {
+                    // 自分の送信で増えたら下端（最新）へ寄せる
+                    self.timeline_list.scroll_to(gpui::ListOffset {
+                        item_ix: len.saturating_sub(1),
+                        offset_in_item: px(10000.),
+                    });
+                } else if len >= self.timeline_len && top.item_ix > 0 {
                     let added_front = self.count_prepended(&snap);
                     self.timeline_list.scroll_to(gpui::ListOffset {
                         item_ix: top.item_ix + added_front,
