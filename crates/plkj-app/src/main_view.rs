@@ -223,7 +223,7 @@ impl AppView {
             "Ctrl+K"
         };
 
-        let mut filters = div().flex().gap_1().px_3().pb_2();
+        let mut filters = div().id("room-filters").flex().gap_1().px_3().pb_2().overflow_x_scroll(); 
         for (f, label) in [
             (RoomFilter::Unread, "Unread"),
             (RoomFilter::People, "People"),

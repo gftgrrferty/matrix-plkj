@@ -148,7 +148,7 @@ impl AppView {
             .child(
                 call_top_button(
                     "call-top-phone",
-                    Icon::Phone,
+                    Icon::Minimize,
                     t!(
                         "チャット画面に戻る（通話は続きます）",
                         "Back to chat (the call continues)"

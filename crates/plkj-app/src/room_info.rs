@@ -227,7 +227,7 @@ impl AppView {
                             .flex_col()
                             .items_center()
                             .gap_2()
-                            .child(avatar(&name, avatar_img, px(96.)))
+                            .child(div().id("info-avatar-img").cursor_pointer().tooltip(crate::widgets::Tooltip::text(t!("アイコンを変更", "Change icon"))).on_click(cx.listener({ let rid = rid.clone(); move |this, _, _, cx| this.pick_room_avatar(rid.clone(), cx) })).child(avatar(&name, avatar_img, px(96.))))
                             .child(
                                 div()
                                     .text_lg()
@@ -298,13 +298,6 @@ impl AppView {
                                         },
                                     )),
                                 )
-                            })
-                            .child({
-                                let rid = rid.clone();
-                                info_action("info-avatar", Icon::Image, t!("アイコン", "Icon"), t)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.pick_room_avatar(rid.clone(), cx)
-                                    }))
                             })
                             .child(
                                 info_action("info-link", Icon::Link, t!("リンク", "Copy link"), t)
