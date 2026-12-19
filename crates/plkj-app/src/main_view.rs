@@ -50,10 +50,36 @@ impl AppView {
                     cx.notify();
                 }
             }))
-            .on_mouse_up(gpui::MouseButton::Left, cx.listener(|this, _, _, _| this.dragging_sidebar = false))
+            .on_mouse_up(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _, _, _| this.dragging_sidebar = false),
+            )
             .child(self.render_rail(&t, cx))
-            .when(self.sidebar_w > 0., |d| d.child(self.render_room_list(&t, window, cx)))
-            .child(div().id("sidebar-drag").w(px(if self.sidebar_w > 0. { 6. } else { 10. })).h_full().flex_none().cursor_col_resize().hover(|s| s.bg(t.accent.opacity(0.4))).on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, _, cx| { this.dragging_sidebar = true; cx.stop_propagation(); })).on_click(cx.listener(|this, _, _, cx| { if this.sidebar_w == 0. { this.sidebar_w = 300.; cx.notify(); } })))
+            .when(self.sidebar_w > 0., |d| {
+                d.child(self.render_room_list(&t, window, cx))
+            })
+            .child(
+                div()
+                    .id("sidebar-drag")
+                    .w(px(if self.sidebar_w > 0. { 6. } else { 10. }))
+                    .h_full()
+                    .flex_none()
+                    .cursor_col_resize()
+                    .hover(|s| s.bg(t.accent.opacity(0.4)))
+                    .on_mouse_down(
+                        gpui::MouseButton::Left,
+                        cx.listener(|this, _, _, cx| {
+                            this.dragging_sidebar = true;
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if this.sidebar_w == 0. {
+                            this.sidebar_w = 300.;
+                            cx.notify();
+                        }
+                    })),
+            )
             .child(div().flex_1().h_full().min_w(px(360.)).child(center))
             .when(
                 self.show_info && !show_call && self.selected_room.is_some(),
@@ -223,7 +249,13 @@ impl AppView {
             "Ctrl+K"
         };
 
-        let mut filters = div().id("room-filters").flex().gap_1().px_3().pb_2().overflow_x_scroll(); 
+        let mut filters = div()
+            .id("room-filters")
+            .flex()
+            .gap_1()
+            .px_3()
+            .pb_2()
+            .overflow_x_scroll();
         for (f, label) in [
             (RoomFilter::Unread, "Unread"),
             (RoomFilter::People, "People"),
@@ -622,7 +654,14 @@ impl AppView {
             .on_drop(cx.listener(move |this, paths: &ExternalPaths, window, cx| {
                 let paths = paths.paths().to_vec();
                 if !paths.is_empty() {
-                    this.open_modal(Modal::DropFiles { room_id: drop_room.clone(), paths }, window, cx);
+                    this.open_modal(
+                        Modal::DropFiles {
+                            room_id: drop_room.clone(),
+                            paths,
+                        },
+                        window,
+                        cx,
+                    );
                 }
             }))
             .child(header)
@@ -657,7 +696,20 @@ impl AppView {
             .px_4()
             .border_b_1()
             .border_color(t.border)
-            .when(self.sidebar_w == 0., |d| d.child(icon_button("sidebar-open", Icon::ChevronRight, t!("部屋一覧を開く", "Open room list"), t).on_click(cx.listener(|this, _, _, cx| { this.sidebar_w = 300.; cx.notify(); }))))
+            .when(self.sidebar_w == 0., |d| {
+                d.child(
+                    icon_button(
+                        "sidebar-open",
+                        Icon::ChevronRight,
+                        t!("部屋一覧を開く", "Open room list"),
+                        t,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.sidebar_w = 300.;
+                        cx.notify();
+                    })),
+                )
+            })
             .child(avatar(
                 &room.name,
                 self.media_image(&room.avatar, Some((96, 96))),
@@ -733,21 +785,31 @@ impl AppView {
                 })),
             )
             .child(
-                icon_button("header-search", Icon::Search, t!("部屋内検索", "Search in room"), t)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_modal(crate::app::Modal::RoomSearch, window, cx)
-                    })),
+                icon_button(
+                    "header-search",
+                    Icon::Search,
+                    t!("部屋内検索", "Search in room"),
+                    t,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_modal(crate::app::Modal::RoomSearch, window, cx)
+                })),
             )
             .child(
-                icon_button("header-pinned", Icon::Pin, t!("ピン留め一覧", "Pinned messages"), t)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.core.send(Command::LoadRoomDetails(rid3.clone()));
-                        this.show_info = true;
-                        this.info_files = false;
-                        this.info_pinned = true;
-                        cx.notify();
-                        let _ = window;
-                    })),
+                icon_button(
+                    "header-pinned",
+                    Icon::Pin,
+                    t!("ピン留め一覧", "Pinned messages"),
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.core.send(Command::LoadRoomDetails(rid3.clone()));
+                    this.show_info = true;
+                    this.info_files = false;
+                    this.info_pinned = true;
+                    cx.notify();
+                    let _ = window;
+                })),
             )
             .child(
                 icon_button("header-info", Icon::Info, t!("部屋の情報", "Room info"), t)
@@ -968,9 +1030,7 @@ impl AppView {
                             .py_1p5()
                             .max_h(px(140.))
                             .overflow_y_scroll()
-                            .track_scroll(
-                                &self.inputs.composer.read(cx).scroll_handle.clone(),
-                            )
+                            .track_scroll(&self.inputs.composer.read(cx).scroll_handle.clone())
                             .child(self.inputs.composer.clone()),
                     )
                     // 右側にクリップと紙飛行機
@@ -1243,11 +1303,7 @@ fn render_entry(
 }
 
 /// 送信者名。クリックで入力欄にメンションを入れる（Element と同じ）
-fn sender_name_el(
-    view: &Entity<AppView>,
-    m: &MessageItem,
-    t: &Theme,
-) -> gpui::Stateful<gpui::Div> {
+fn sender_name_el(view: &Entity<AppView>, m: &MessageItem, t: &Theme) -> gpui::Stateful<gpui::Div> {
     let _ = t;
     let v = view.clone();
     let (mention_name, mention_id) = (m.sender_name.clone(), m.sender.clone());
@@ -1439,12 +1495,7 @@ fn render_message(
                         .flex_col()
                         .when(own, |d| d.items_end())
                         .when(!own && !grouped, |d| {
-                            d.child(
-                                div()
-                                    .text_xs()
-                                    .pb_0p5()
-                                    .child(sender_name_el(view, m, t)),
-                            )
+                            d.child(div().text_xs().pb_0p5().child(sender_name_el(view, m, t)))
                         })
                         .child(
                             div()
@@ -1454,7 +1505,7 @@ fn render_message(
                                 .py_2()
                                 .rounded_xl()
                                 .bg(if own { t.bubble_own } else { t.bubble_other })
-                                .child(extras), 
+                                .child(extras),
                         )
                         .child(
                             div()
@@ -1537,8 +1588,7 @@ fn message_toolbar(
     let can_act = m.event_id.is_some();
     let own = m.is_own;
     // 吹き出し表示で自分のメッセージは右寄せなので、ツールバーが本文に被らないよう上へ逃がす
-    let bubble_own =
-        own && this.settings.appearance.layout == MessageLayout::Bubble;
+    let bubble_own = own && this.settings.appearance.layout == MessageLayout::Bubble;
     let wrap = div()
         .id(SharedString::from(format!("toolbar-{}", m.id)))
         .absolute()
@@ -1550,7 +1600,9 @@ fn message_toolbar(
         .justify_end()
         .items_start()
         .occlude()
-        .when(this.hovered_msg.as_deref() != Some(m.id.as_str()), |d| d.hidden())
+        .when(this.hovered_msg.as_deref() != Some(m.id.as_str()), |d| {
+            d.hidden()
+        })
         .on_hover({
             let (v, id) = (view.clone(), m.id.clone());
             move |hovered, _, cx| {
@@ -2236,9 +2288,10 @@ pub fn render_rich(view: &Entity<AppView>, rich: &RichText, id: &str, t: &Theme)
             if span.style.italic {
                 hs.font_style = Some(gpui::FontStyle::Italic);
             }
-            let is_mention = span.link.as_deref().is_some_and(|l| {
-                l.contains("matrix.to/#/@") || l.starts_with("matrix:u/")
-            });
+            let is_mention = span
+                .link
+                .as_deref()
+                .is_some_and(|l| l.contains("matrix.to/#/@") || l.starts_with("matrix:u/"));
             if span.style.underline || (span.link.is_some() && !is_mention) {
                 hs.underline = Some(gpui::UnderlineStyle {
                     thickness: px(1.),
@@ -2335,8 +2388,8 @@ pub fn render_rich(view: &Entity<AppView>, rich: &RichText, id: &str, t: &Theme)
                         }
                         highlights.push((start..line_text.len(), hs));
                     }
-                    let styled = StyledText::new(SharedString::from(line_text))
-                        .with_highlights(highlights);
+                    let styled =
+                        StyledText::new(SharedString::from(line_text)).with_highlights(highlights);
                     code = code.child(
                         div()
                             .flex()

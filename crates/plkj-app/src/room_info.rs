@@ -59,12 +59,15 @@ impl AppView {
             Some((256, 256)),
         );
         let can_invite = d.as_ref().is_some_and(|d| d.can_invite);
-        let history_label = d.as_ref().and_then(|d| d.history_visibility.clone()).map(|h| match h.as_str() {
-            "Joined" => t!("参加後の履歴のみ見えます", "History visible from joining"),
-            "Invited" => t!("招待後の履歴が見えます", "History visible from invite"),
-            "WorldReadable" => t!("誰でも履歴が見えます", "Anyone can read history"),
-            _ => t!("メンバーは履歴が見えます", "Members can read history"),
-        });
+        let history_label = d
+            .as_ref()
+            .and_then(|d| d.history_visibility.clone())
+            .map(|h| match h.as_str() {
+                "Joined" => t!("参加後の履歴のみ見えます", "History visible from joining"),
+                "Invited" => t!("招待後の履歴が見えます", "History visible from invite"),
+                "WorldReadable" => t!("誰でも履歴が見えます", "Anyone can read history"),
+                _ => t!("メンバーは履歴が見えます", "Members can read history"),
+            });
         let rid = room.room_id.clone();
         let notify_mode = self.settings.room_notify_mode(&room.room_id);
 
@@ -227,7 +230,20 @@ impl AppView {
                             .flex_col()
                             .items_center()
                             .gap_2()
-                            .child(div().id("info-avatar-img").cursor_pointer().tooltip(crate::widgets::tooltip(t!("アイコンを変更", "Change icon"))).on_click(cx.listener({ let rid = rid.clone(); move |this, _, _, cx| this.pick_room_avatar(rid.clone(), cx) })).child(avatar(&name, avatar_img, px(96.))))
+                            .child(
+                                div()
+                                    .id("info-avatar-img")
+                                    .cursor_pointer()
+                                    .tooltip(crate::widgets::tooltip(t!(
+                                        "アイコンを変更",
+                                        "Change icon"
+                                    )))
+                                    .on_click(cx.listener({
+                                        let rid = rid.clone();
+                                        move |this, _, _, cx| this.pick_room_avatar(rid.clone(), cx)
+                                    }))
+                                    .child(avatar(&name, avatar_img, px(96.))),
+                            )
                             .child(
                                 div()
                                     .text_lg()
@@ -265,7 +281,20 @@ impl AppView {
                                     }),
                             )
                             .when_some(history_label, |d, h| {
-                                d.child(div().flex().items_center().gap_1().px_2().py_0p5().rounded_full().text_xs().bg(t.accent.opacity(0.12)).text_color(t.accent).child(icon(Icon::Eye, px(12.), t.accent)).child(h))
+                                d.child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap_1()
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_full()
+                                        .text_xs()
+                                        .bg(t.accent.opacity(0.12))
+                                        .text_color(t.accent)
+                                        .child(icon(Icon::Eye, px(12.), t.accent))
+                                        .child(h),
+                                )
                             })
                             .when_some(topic, |d, tp| {
                                 d.child(
@@ -349,7 +378,7 @@ impl AppView {
                                     .text_xs()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_color(t.text_muted)
-                                    .child(t!("通知", "Notifications")), 
+                                    .child(t!("通知", "Notifications")),
                             )
                             .child({
                                 let rid = rid.clone();
@@ -447,40 +476,174 @@ impl AppView {
 }
 
 impl AppView {
-    fn render_room_files(&mut self, room: &RoomSummary, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mut list = div().id("room-files-scroll").flex_1().overflow_y_scroll().track_scroll(&self.files_scroll).occlude().on_scroll(|_, _, cx| cx.stop_propagation()).p_4().flex().flex_col().gap_4(); 
+    fn render_room_files(
+        &mut self,
+        room: &RoomSummary,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let mut list = div()
+            .id("room-files-scroll")
+            .flex_1()
+            .overflow_y_scroll()
+            .track_scroll(&self.files_scroll)
+            .occlude()
+            .on_scroll(|_, _, cx| cx.stop_propagation())
+            .p_4()
+            .flex()
+            .flex_col()
+            .gap_4();
         let mut count = 0;
         if let Some(snap) = self.timelines.get(&room.room_id).cloned() {
             for e in snap.entries.iter() {
-                let TimelineEntry::Message(m) = e else { continue };
+                let TimelineEntry::Message(m) = e else {
+                    continue;
+                };
                 let (name, media, size, thumb) = match &m.body {
-                    MessageBody::File { filename, media, size, .. } => (filename.clone(), media.clone(), *size, None),
-                    MessageBody::Image { caption, media, thumbnail, .. } => (caption.clone(), media.clone(), None, thumbnail.clone().or(Some(media.clone()))),
-                    MessageBody::Video { caption, media, thumbnail } => (caption.clone(), media.clone(), None, thumbnail.clone()),
-                    MessageBody::Audio { caption, media } => (caption.clone(), media.clone(), None, None),
+                    MessageBody::File {
+                        filename,
+                        media,
+                        size,
+                        ..
+                    } => (filename.clone(), media.clone(), *size, None),
+                    MessageBody::Image {
+                        caption,
+                        media,
+                        thumbnail,
+                        ..
+                    } => (
+                        caption.clone(),
+                        media.clone(),
+                        None,
+                        thumbnail.clone().or(Some(media.clone())),
+                    ),
+                    MessageBody::Video {
+                        caption,
+                        media,
+                        thumbnail,
+                    } => (caption.clone(), media.clone(), None, thumbnail.clone()),
+                    MessageBody::Audio { caption, media } => {
+                        (caption.clone(), media.clone(), None, None)
+                    }
                     _ => continue,
                 };
                 count += 1;
                 if let Some(th) = &thumb {
                     self.request_media(th.clone(), Some((512, 512)));
                 }
-                let preview = thumb.as_ref().and_then(|th| self.media_image(&Some(th.clone()), Some((512, 512))));
+                let preview = thumb
+                    .as_ref()
+                    .and_then(|th| self.media_image(&Some(th.clone()), Some((512, 512))));
                 let (md, nm) = (media.clone(), name.clone());
-                let mut item = div().flex().flex_col().gap_1()
-                    .child(div().flex().items_center().gap_1().child(avatar(&m.sender_name, self.media_image(&m.sender_avatar, Some((96, 96))), px(20.))).child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(m.sender_name.clone())));
+                let mut item = div().flex().flex_col().gap_1().child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(avatar(
+                            &m.sender_name,
+                            self.media_image(&m.sender_avatar, Some((96, 96))),
+                            px(20.),
+                        ))
+                        .child(
+                            div()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(m.sender_name.clone()),
+                        ),
+                );
                 if let Some(r) = preview {
-                    let (md2, nm2, is_video) = (media.clone(), name.clone(), matches!(m.body, MessageBody::Video { .. }));
-                    item = item.child(div().id(SharedString::from(format!("prev-{}", m.event_id.clone().unwrap_or_default()))).rounded_lg().overflow_hidden().bg(t.surface).cursor_pointer().on_click(cx.listener(move |this, _, window, cx| {
-                        if is_video {
-                            this.open_modal(Modal::VideoView { media: md2.clone(), name: nm2.clone() }, window, cx);
-                        } else {
-                            this.open_modal(Modal::ImageView { media: md2.clone(), name: nm2.clone() }, window, cx);
-                        }
-                    })).child(img(ImageSource::Render(r)).w_full().max_h(px(320.)).object_fit(ObjectFit::Contain)));
+                    let (md2, nm2, is_video) = (
+                        media.clone(),
+                        name.clone(),
+                        matches!(m.body, MessageBody::Video { .. }),
+                    );
+                    item = item.child(
+                        div()
+                            .id(SharedString::from(format!(
+                                "prev-{}",
+                                m.event_id.clone().unwrap_or_default()
+                            )))
+                            .rounded_lg()
+                            .overflow_hidden()
+                            .bg(t.surface)
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                if is_video {
+                                    this.open_modal(
+                                        Modal::VideoView {
+                                            media: md2.clone(),
+                                            name: nm2.clone(),
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                } else {
+                                    this.open_modal(
+                                        Modal::ImageView {
+                                            media: md2.clone(),
+                                            name: nm2.clone(),
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                }
+                            }))
+                            .child(
+                                img(ImageSource::Render(r))
+                                    .w_full()
+                                    .max_h(px(320.))
+                                    .object_fit(ObjectFit::Contain),
+                            ),
+                    );
                 } else {
-                    item = item.child(div().flex().items_center().gap_2().p_3().rounded_lg().bg(t.surface).child(icon(Icon::File, px(28.), t.accent)).child(div().flex_1().min_w_0().flex().flex_col().child(div().truncate().child(name.clone())).child(div().text_xs().text_color(t.text_faint).child(size_label(size)))));
+                    item = item.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .p_3()
+                            .rounded_lg()
+                            .bg(t.surface)
+                            .child(icon(Icon::File, px(28.), t.accent))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(div().truncate().child(name.clone()))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(t.text_faint)
+                                            .child(size_label(size)),
+                                    ),
+                            ),
+                    );
                 }
-                item = item.child(div().id(SharedString::from(format!("dl-{}", m.event_id.clone().unwrap_or_default()))).flex().items_center().justify_center().gap_1().py_1p5().rounded_full().border_1().border_color(t.border).cursor_pointer().hover(|s| s.bg(t.hover)).on_click(cx.listener(move |this, _, _, cx| this.save_media(md.clone(), nm.clone(), cx))).child(icon(Icon::Download, px(14.), t.text)).child(t!("ダウンロード", "Download")));
+                item = item.child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "dl-{}",
+                            m.event_id.clone().unwrap_or_default()
+                        )))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap_1()
+                        .py_1p5()
+                        .rounded_full()
+                        .border_1()
+                        .border_color(t.border)
+                        .cursor_pointer()
+                        .hover(|s| s.bg(t.hover))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.save_media(md.clone(), nm.clone(), cx)
+                        }))
+                        .child(icon(Icon::Download, px(14.), t.text))
+                        .child(t!("ダウンロード", "Download")),
+                );
                 if thumb.is_some() && !name.is_empty() {
                     item = item.child(div().text_sm().child(name.clone()));
                 }
@@ -488,69 +651,283 @@ impl AppView {
             }
         }
         if count == 0 {
-            list = list.child(div().text_sm().text_color(t.text_muted).child(t!("読み込み済みのファイルはありません", "No loaded files")));
+            list = list.child(
+                div()
+                    .text_sm()
+                    .text_color(t.text_muted)
+                    .child(t!("読み込み済みのファイルはありません", "No loaded files")),
+            );
         }
-        div().w(px(320.)).h_full().flex_none().flex().flex_col().bg(t.panel).border_l_1().border_color(t.border)
-            .child(div().h(px(56.)).flex_none().flex().items_center().gap_2().px_4().border_b_1().border_color(t.border)
-                .child(icon_button("files-back", Icon::ChevronLeft, t!("戻る", "Back"), t).on_click(cx.listener(|this, _, _, cx| { this.info_files = false; cx.notify(); })))
-                .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).child(t!("ファイル", "Files")))
-                .child(icon_button("files-close", Icon::Close, t!("閉じる", "Close"), t).on_click(cx.listener(|this, _, _, cx| { this.show_info = false; this.info_files = false; cx.notify(); }))))
+        div()
+            .w(px(320.))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .bg(t.panel)
+            .border_l_1()
+            .border_color(t.border)
+            .child(
+                div()
+                    .h(px(56.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_4()
+                    .border_b_1()
+                    .border_color(t.border)
+                    .child(
+                        icon_button("files-back", Icon::ChevronLeft, t!("戻る", "Back"), t)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.info_files = false;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(t!("ファイル", "Files")),
+                    )
+                    .child(
+                        icon_button("files-close", Icon::Close, t!("閉じる", "Close"), t).on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.show_info = false;
+                                this.info_files = false;
+                                cx.notify();
+                            }),
+                        ),
+                    ),
+            )
             .child(list)
     }
 }
 
 impl AppView {
-    fn render_room_pinned(&mut self, room: &RoomSummary, t: &Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let pinned = self.room_details.get(&room.room_id).map(|d| d.pinned_messages.clone()).unwrap_or_default();
+    fn render_room_pinned(
+        &mut self,
+        room: &RoomSummary,
+        t: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let pinned = self
+            .room_details
+            .get(&room.room_id)
+            .map(|d| d.pinned_messages.clone())
+            .unwrap_or_default();
         let snap = self.timelines.get(&room.room_id).cloned();
-        let mut list = div().id("room-pinned-scroll").flex_1().overflow_y_scroll().p_4().flex().flex_col().gap_4();
+        let mut list = div()
+            .id("room-pinned-scroll")
+            .flex_1()
+            .overflow_y_scroll()
+            .p_4()
+            .flex()
+            .flex_col()
+            .gap_4();
         if pinned.is_empty() {
-            list = list.child(div().text_sm().text_color(t.text_muted).child(t!("ピン留めされたメッセージはありません（読み込み中の場合もあります）", "No pinned messages (may still be loading)")));
+            list = list.child(div().text_sm().text_color(t.text_muted).child(t!(
+                "ピン留めされたメッセージはありません（読み込み中の場合もあります）",
+                "No pinned messages (may still be loading)"
+            )));
         }
         for pm in &pinned {
-            let found = snap.as_ref().and_then(|s| s.entries.iter().find_map(|e| match e {
-                TimelineEntry::Message(m) if m.event_id.as_deref() == Some(pm.event_id.as_str()) => Some(m.clone()),
-                _ => None,
-            }));
-            let sender = found.as_ref().map(|m| m.sender_name.clone()).unwrap_or_else(|| pm.sender.clone());
+            let found = snap.as_ref().and_then(|s| {
+                s.entries.iter().find_map(|e| match e {
+                    TimelineEntry::Message(m)
+                        if m.event_id.as_deref() == Some(pm.event_id.as_str()) =>
+                    {
+                        Some(m.clone())
+                    }
+                    _ => None,
+                })
+            });
+            let sender = found
+                .as_ref()
+                .map(|m| m.sender_name.clone())
+                .unwrap_or_else(|| pm.sender.clone());
             let sender_avatar = found.as_ref().and_then(|m| m.sender_avatar.clone());
             let (rid, eid) = (room.room_id.clone(), pm.event_id.clone());
-            let mut item = div().id(SharedString::from(format!("pinned-{}", pm.event_id))).flex().flex_col().gap_1().cursor_pointer()
+            let mut item = div()
+                .id(SharedString::from(format!("pinned-{}", pm.event_id)))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| this.jump_to_event(&rid, &eid, cx)))
-                .child(div().flex().items_center().gap_1().child(avatar(&sender, self.media_image(&sender_avatar, Some((96, 96))), px(20.))).child(div().flex_1().text_sm().font_weight(FontWeight::SEMIBOLD).child(sender)).child({
-                    let (rid2, eid2, item2) = (room.room_id.clone(), pm.event_id.clone(), found.clone());
-                    div().id(SharedString::from(format!("pinned-menu-{}", pm.event_id))).p_1().rounded_md().cursor_pointer().hover(|s| s.bg(t.hover)).on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.menu = Some(OpenMenu { kind: MenuKind::Pinned { room_id: rid2.clone(), event_id: eid2.clone(), item: item2.clone() }, position: ev.position() });
-                        cx.notify();
-                    })).child(icon(Icon::More, px(16.), t.text_muted))
-                }));
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .child(avatar(
+                            &sender,
+                            self.media_image(&sender_avatar, Some((96, 96))),
+                            px(20.),
+                        ))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(sender),
+                        )
+                        .child({
+                            let (rid2, eid2, item2) =
+                                (room.room_id.clone(), pm.event_id.clone(), found.clone());
+                            div()
+                                .id(SharedString::from(format!("pinned-menu-{}", pm.event_id)))
+                                .p_1()
+                                .rounded_md()
+                                .cursor_pointer()
+                                .hover(|s| s.bg(t.hover))
+                                .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.menu = Some(OpenMenu {
+                                        kind: MenuKind::Pinned {
+                                            room_id: rid2.clone(),
+                                            event_id: eid2.clone(),
+                                            item: item2.clone(),
+                                        },
+                                        position: ev.position(),
+                                    });
+                                    cx.notify();
+                                }))
+                                .child(icon(Icon::More, px(16.), t.text_muted))
+                        }),
+                );
             match found.as_ref().map(|m| &m.body) {
-                Some(MessageBody::File { filename, media, size, .. }) => {
+                Some(MessageBody::File {
+                    filename,
+                    media,
+                    size,
+                    ..
+                }) => {
                     let (md, nm) = (media.clone(), filename.clone());
-                    item = item.child(div().flex().items_center().gap_2().p_3().rounded_lg().bg(t.surface).child(icon(Icon::File, px(28.), t.accent)).child(div().flex_1().min_w_0().flex().flex_col().child(div().truncate().child(filename.clone())).child(div().text_xs().text_color(t.text_faint).child(size_label(*size)))).child(div().id(SharedString::from(format!("pinned-dl-{}", pm.event_id))).p_1().rounded_md().cursor_pointer().hover(|s| s.bg(t.hover)).on_click(cx.listener(move |this, _, _, cx| { cx.stop_propagation(); this.save_media(md.clone(), nm.clone(), cx); })).child(icon(Icon::Download, px(18.), t.text_muted))));
+                    item = item.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .p_3()
+                            .rounded_lg()
+                            .bg(t.surface)
+                            .child(icon(Icon::File, px(28.), t.accent))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(div().truncate().child(filename.clone()))
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(t.text_faint)
+                                            .child(size_label(*size)),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("pinned-dl-{}", pm.event_id)))
+                                    .p_1()
+                                    .rounded_md()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(t.hover))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.save_media(md.clone(), nm.clone(), cx);
+                                    }))
+                                    .child(icon(Icon::Download, px(18.), t.text_muted)),
+                            ),
+                    );
                 }
                 _ => {
-                    let body = if pm.body.is_empty() { t!("（読み込めませんでした）", "(could not load)").to_string() } else { pm.body.clone() };
+                    let body = if pm.body.is_empty() {
+                        t!("（読み込めませんでした）", "(could not load)").to_string()
+                    } else {
+                        pm.body.clone()
+                    };
                     item = item.child(div().pl(px(24.)).text_sm().child(body));
                 }
             }
             list = list.child(item);
         }
-        div().w(px(320.)).h_full().flex_none().flex().flex_col().bg(t.panel).border_l_1().border_color(t.border)
-            .child(div().h(px(56.)).flex_none().flex().items_center().gap_2().px_4().border_b_1().border_color(t.border)
-                .child(icon_button("pinned-back", Icon::ChevronLeft, t!("戻る", "Back"), t).on_click(cx.listener(|this, _, _, cx| { this.info_pinned = false; cx.notify(); })))
-                .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).child(tf!("{} 件のピン留め", "{} pinned messages", pinned.len())))
-                .child(icon_button("pinned-close", Icon::Close, t!("閉じる", "Close"), t).on_click(cx.listener(|this, _, _, cx| { this.show_info = false; this.info_pinned = false; cx.notify(); }))))
+        div()
+            .w(px(320.))
+            .h_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .bg(t.panel)
+            .border_l_1()
+            .border_color(t.border)
+            .child(
+                div()
+                    .h(px(56.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_4()
+                    .border_b_1()
+                    .border_color(t.border)
+                    .child(
+                        icon_button("pinned-back", Icon::ChevronLeft, t!("戻る", "Back"), t)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.info_pinned = false;
+                                cx.notify();
+                            })),
+                    )
+                    .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).child(tf!(
+                        "{} 件のピン留め",
+                        "{} pinned messages",
+                        pinned.len()
+                    )))
+                    .child(
+                        icon_button("pinned-close", Icon::Close, t!("閉じる", "Close"), t)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.show_info = false;
+                                this.info_pinned = false;
+                                cx.notify();
+                            })),
+                    ),
+            )
             .child(list)
             .when(!pinned.is_empty(), |d| {
-                let (rid, ids) = (room.room_id.clone(), pinned.iter().map(|p| p.event_id.clone()).collect::<Vec<_>>());
-                d.child(div().id("unpin-all").flex_none().py_3().flex().justify_center().cursor_pointer().hover(|s| s.bg(t.hover)).on_click(cx.listener(move |this, _, _, cx| {
-                    for eid in &ids {
-                        this.core.send(plkj_core::Command::Pin { room_id: rid.clone(), event_id: eid.clone(), pin: false });
-                    }
-                    cx.notify();
-                })).child(div().text_sm().underline().child(t!("すべてのピン留めを外す", "Unpin all messages"))))
+                let (rid, ids) = (
+                    room.room_id.clone(),
+                    pinned
+                        .iter()
+                        .map(|p| p.event_id.clone())
+                        .collect::<Vec<_>>(),
+                );
+                d.child(
+                    div()
+                        .id("unpin-all")
+                        .flex_none()
+                        .py_3()
+                        .flex()
+                        .justify_center()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(t.hover))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            for eid in &ids {
+                                this.core.send(plkj_core::Command::Pin {
+                                    room_id: rid.clone(),
+                                    event_id: eid.clone(),
+                                    pin: false,
+                                });
+                            }
+                            cx.notify();
+                        }))
+                        .child(
+                            div()
+                                .text_sm()
+                                .underline()
+                                .child(t!("すべてのピン留めを外す", "Unpin all messages")),
+                        ),
+                )
             })
     }
 }
@@ -568,33 +945,90 @@ fn topic_text(d: &Option<RoomDetails>) -> String {
     d.as_ref().and_then(|d| d.topic.clone()).unwrap_or_default()
 }
 
-fn info_row(id: &'static str, i: Icon, label: &'static str, trailing: Option<String>, t: &Theme) -> gpui::Stateful<gpui::Div> {
-    div().id(id).flex().items_center().gap_2().px_2().py_2().rounded_md().cursor_pointer().hover(|s| s.bg(t.hover))
+fn info_row(
+    id: &'static str,
+    i: Icon,
+    label: &'static str,
+    trailing: Option<String>,
+    t: &Theme,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap_2()
+        .px_2()
+        .py_2()
+        .rounded_md()
+        .cursor_pointer()
+        .hover(|s| s.bg(t.hover))
         .child(icon(i, px(18.), t.text_muted))
         .child(div().flex_1().child(label))
-        .when_some(trailing, |d, v| d.child(div().text_sm().text_color(t.text_faint).child(v)))
+        .when_some(trailing, |d, v| {
+            d.child(div().text_sm().text_color(t.text_faint).child(v))
+        })
 }
 
-fn info_rows(rid: &str, name: &str, topic: String, pinned_count: usize, t: &Theme, cx: &mut Context<AppView>) -> gpui::Div {
+fn info_rows(
+    rid: &str,
+    name: &str,
+    topic: String,
+    pinned_count: usize,
+    t: &Theme,
+    cx: &mut Context<AppView>,
+) -> gpui::Div {
     let (r1, r2, r3) = (rid.to_string(), rid.to_string(), rid.to_string());
     let (name, topic) = (name.to_string(), topic);
-    div().flex().flex_col().border_t_1().border_b_1().border_color(t.border).py_1()
-        .child(info_row("info-edit", Icon::Edit, t!("編集", "Edit"), None, t).on_click(cx.listener(move |this, _, window, cx| {
-            this.open_modal(Modal::EditRoom { room_id: r1.clone(), name: name.clone(), topic: topic.clone() }, window, cx)
-        })))
-        .child(info_row("info-pinned", Icon::Pin, t!("固定メッセージ", "Pinned messages"), Some(pinned_count.to_string()), t).on_click(cx.listener(move |this, _, window, cx| {
-            this.core.send(plkj_core::Command::LoadRoomDetails(r2.clone()));
-            this.info_pinned = true;
-            cx.notify();
-            let _ = window;
-        })))
-        .child(info_row("info-files", Icon::File, t!("ファイル", "Files"), None, t).on_click(cx.listener(move |this, _, _, cx| {
-            if this.history_loaded.insert(r3.clone()) {
-                this.core.send(plkj_core::Command::LoadRoomHistory(r3.clone()));
-            };
-            this.info_files = true;
-            cx.notify();
-        })))
+    div()
+        .flex()
+        .flex_col()
+        .border_t_1()
+        .border_b_1()
+        .border_color(t.border)
+        .py_1()
+        .child(
+            info_row("info-edit", Icon::Edit, t!("編集", "Edit"), None, t).on_click(cx.listener(
+                move |this, _, window, cx| {
+                    this.open_modal(
+                        Modal::EditRoom {
+                            room_id: r1.clone(),
+                            name: name.clone(),
+                            topic: topic.clone(),
+                        },
+                        window,
+                        cx,
+                    )
+                },
+            )),
+        )
+        .child(
+            info_row(
+                "info-pinned",
+                Icon::Pin,
+                t!("固定メッセージ", "Pinned messages"),
+                Some(pinned_count.to_string()),
+                t,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.core
+                    .send(plkj_core::Command::LoadRoomDetails(r2.clone()));
+                this.info_pinned = true;
+                cx.notify();
+                let _ = window;
+            })),
+        )
+        .child(
+            info_row("info-files", Icon::File, t!("ファイル", "Files"), None, t).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    if this.history_loaded.insert(r3.clone()) {
+                        this.core
+                            .send(plkj_core::Command::LoadRoomHistory(r3.clone()));
+                    };
+                    this.info_files = true;
+                    cx.notify();
+                }),
+            ),
+        )
 }
 
 fn info_action(
