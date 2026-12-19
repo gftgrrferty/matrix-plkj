@@ -63,9 +63,9 @@ impl AppView {
             .as_ref()
             .and_then(|d| d.history_visibility.clone())
             .map(|h| match h.as_str() {
-                "Joined" => t!("参加後の履歴のみ見えます", "History visible from joining"),
-                "Invited" => t!("招待後の履歴が見えます", "History visible from invite"),
-                "WorldReadable" => t!("誰でも履歴が見えます", "Anyone can read history"),
+                "joined" => t!("参加後の履歴のみ見えます", "History visible from joining"),
+                "invited" => t!("招待後の履歴が見えます", "History visible from invite"),
+                "world_readable" => t!("誰でも履歴が見えます", "Anyone can read history"),
                 _ => t!("メンバーは履歴が見えます", "Members can read history"),
             });
         let rid = room.room_id.clone();
@@ -143,7 +143,7 @@ impl AppView {
                                 div()
                                     .text_xs()
                                     .text_color(t.text_muted)
-                                    .child(t!("招待中", "Invited")),
+                                    .child(t!("招待中", "invited")),
                             )
                         })
                         .when(m.membership == Membership::Banned, |d| {
