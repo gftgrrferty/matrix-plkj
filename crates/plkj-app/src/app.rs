@@ -252,6 +252,31 @@ pub struct Inputs {
     pub recovery: Entity<TextInput>,
 }
 
+/// メッセージ本文の範囲選択（1ブロック内）
+#[derive(Clone, Debug)]
+pub struct TextSelection {
+    pub msg_id: String,
+    pub block: usize,
+    pub anchor: usize,
+    pub head: usize,
+    pub text: String,
+}
+
+impl TextSelection {
+    pub fn range(&self) -> std::ops::Range<usize> {
+        let (a, b) = if self.anchor <= self.head {
+            (self.anchor, self.head)
+        } else {
+            (self.head, self.anchor)
+        };
+        a.min(self.text.len())..b.min(self.text.len())
+    }
+    pub fn selected_text(&self) -> &str {
+        let r = self.range();
+        self.text.get(r).unwrap_or("")
+    }
+}
+
 pub struct AppView {
     pub core: CoreHandle,
     pub call: Option<CallHandle>,
@@ -321,6 +346,8 @@ pub struct AppView {
     pub verification: Option<VerificationView>,
     /// 認証の相手（自分の別デバイスなら自分）
     pub verification_peer: Option<UserId>,
+    pub text_selection: Option<TextSelection>,
+    pub selecting_text: bool,
     pub capturing_hotkey: Option<HotkeyAction>,
     pub new_identity: bool,
     pub verify_prompted: bool,
@@ -552,6 +579,8 @@ impl AppView {
             ignored: Vec::new(),
             verification: None,
             verification_peer: None,
+            text_selection: None,
+            selecting_text: false,
             capturing_hotkey: None,
             new_identity: false,
             verify_prompted: false,
@@ -1112,7 +1141,9 @@ impl AppView {
                     VerificationView::Incoming { user_id, .. } => {
                         self.verification_peer = Some(user_id.clone())
                     }
-                    VerificationView::Requested { .. } => self.verification_peer = None,
+                    VerificationView::Requested { user_id, .. } => {
+                        self.verification_peer = user_id.clone()
+                    }
                     _ => {}
                 }
                 self.verification = Some(v);
@@ -1122,6 +1153,10 @@ impl AppView {
                 if finished {
                     self.core.send(Command::RefreshEncryptionStatus);
                     self.core.send(Command::LoadDevices);
+                    // 認証済みマークを更新する
+                    if let Some(room_id) = self.selected_room.clone() {
+                        self.core.send(Command::LoadRoomDetails(room_id));
+                    }
                 }
             }
             CoreEvent::Encryption(s) => {
@@ -2261,6 +2296,25 @@ impl AppView {
 
     /// ホットキーの割り当て入力（アプリ内でのみ。登録したら OS のホットキーに戻る）
     pub fn on_key_down(&mut self, ev: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        // 範囲選択中は Cmd/Ctrl+C でコピー
+        let k = &ev.keystroke;
+        if (k.modifiers.platform || k.modifiers.control)
+            && k.key == "c"
+            && self.capturing_hotkey.is_none()
+            && let Some(sel) = &self.text_selection
+        {
+            let text = sel.selected_text().to_string();
+            if !text.is_empty() {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                cx.stop_propagation();
+                return;
+            }
+        }
+        if k.key == "escape" && self.text_selection.is_some() {
+            self.text_selection = None;
+            cx.notify();
+            return;
+        }
         let Some(action) = self.capturing_hotkey else {
             return;
         };
@@ -2395,7 +2449,7 @@ fn entry_key(e: &TimelineEntry) -> Option<String> {
 pub fn flow_of(v: &VerificationView) -> Option<String> {
     match v {
         VerificationView::Incoming { flow_id, .. }
-        | VerificationView::Requested { flow_id }
+        | VerificationView::Requested { flow_id, .. }
         | VerificationView::Ready { flow_id }
         | VerificationView::Emojis { flow_id, .. }
         | VerificationView::WaitingForOther { flow_id }
@@ -2527,4 +2581,26 @@ pub fn dialog_failed(this: &gpui::WeakEntity<AppView>, cx: &mut gpui::AsyncApp, 
             cx,
         )
     });
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::TextSelection;
+
+    fn sel(anchor: usize, head: usize) -> TextSelection {
+        TextSelection {
+            msg_id: "m".into(),
+            block: 0,
+            anchor,
+            head,
+            text: "こんにちは世界".into(),
+        }
+    }
+
+    #[test]
+    fn forward_and_backward() {
+        assert_eq!(sel(0, 6).selected_text(), "こん");
+        assert_eq!(sel(6, 0).selected_text(), "こん");
+        assert!(sel(3, 3).range().is_empty());
+    }
 }

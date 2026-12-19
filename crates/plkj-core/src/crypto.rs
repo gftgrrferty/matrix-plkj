@@ -15,8 +15,12 @@ use matrix_sdk::{
         },
     },
     ruma::{
-        OwnedDeviceId, OwnedUserId, api::client::uiaa,
-        events::key::verification::request::ToDeviceKeyVerificationRequestEvent,
+        OwnedDeviceId, OwnedUserId,
+        api::client::uiaa,
+        events::{
+            key::verification::{VerificationMethod, request::ToDeviceKeyVerificationRequestEvent},
+            room::message::{MessageType, OriginalSyncRoomMessageEvent},
+        },
     },
 };
 use zeroize::Zeroizing;
@@ -190,6 +194,7 @@ pub(crate) async fn reset_identity(
 }
 
 pub(crate) fn install_verification_handlers(inner: Arc<Inner>, client: &Client) {
+    let inner_room = inner.clone();
     client.add_event_handler(
         move |ev: ToDeviceKeyVerificationRequestEvent, client: Client| {
             let inner = inner.clone();
@@ -210,6 +215,63 @@ pub(crate) fn install_verification_handlers(inner: Arc<Inner>, client: &Client) 
             }
         },
     );
+    // ユーザー同士の認証は DM ルーム内の m.key.verification.request で届く
+    client.add_event_handler(move |ev: OriginalSyncRoomMessageEvent, client: Client| {
+        let inner = inner_room.clone();
+        async move {
+            if !matches!(ev.content.msgtype, MessageType::VerificationRequest(_)) {
+                return;
+            }
+            if Some(ev.sender.as_ref()) == client.user_id() {
+                return;
+            }
+            let Some(req) = client
+                .encryption()
+                .get_verification_request(&ev.sender, ev.event_id.as_str())
+                .await
+            else {
+                return;
+            };
+            inner.emit(CoreEvent::Verification(VerificationView::Incoming {
+                flow_id: req.flow_id().to_string(),
+                user_id: ev.sender.to_string(),
+                device: None,
+            }));
+            tokio::spawn(watch_request(inner.clone(), req));
+        }
+    });
+}
+
+/// 相手ユーザーとの絵文字 SAS 認証を開始する（DM ルームにリクエストを送る）
+pub(crate) async fn request_user_verification(
+    inner: Arc<Inner>,
+    client: Client,
+    user_id: &str,
+) -> anyhow::Result<()> {
+    let uid: OwnedUserId = user_id.parse()?;
+    if Some(uid.as_ref()) == client.user_id() {
+        return request_self_verification(inner, client).await;
+    }
+    let identity = client
+        .encryption()
+        .get_user_identity(&uid)
+        .await?
+        .ok_or_else(|| {
+            anyhow::anyhow!(t!(
+                "相手のクロス署名アイデンティティが見つかりません",
+                "The other user's cross-signing identity was not found"
+            ))
+        })?;
+    // DM ルームへのリクエスト送信は SDK が行う。絵文字 SAS のみ対応
+    let req = identity
+        .request_verification_with_methods(vec![VerificationMethod::SasV1])
+        .await?;
+    inner.emit(CoreEvent::Verification(VerificationView::Requested {
+        flow_id: req.flow_id().to_string(),
+        user_id: Some(uid.to_string()),
+    }));
+    tokio::spawn(watch_request(inner, req));
+    Ok(())
 }
 
 pub(crate) async fn request_self_verification(
@@ -233,6 +295,7 @@ pub(crate) async fn request_self_verification(
     let req = identity.request_verification().await?;
     inner.emit(CoreEvent::Verification(VerificationView::Requested {
         flow_id: req.flow_id().to_string(),
+        user_id: None,
     }));
     tokio::spawn(watch_request(inner, req));
     Ok(())

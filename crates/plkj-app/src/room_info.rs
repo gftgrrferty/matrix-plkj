@@ -138,6 +138,14 @@ impl AppView {
                                         .child(m.user_id.clone()),
                                 ),
                         )
+                        .when(m.is_verified, |d| {
+                            d.child(
+                                div()
+                                    .id(SharedString::from(format!("verified-{}", m.user_id)))
+                                    .tooltip(widgets::tooltip(t!("認証済み", "Verified")))
+                                    .child(icon(Icon::ShieldCheck, px(16.), t.success)),
+                            )
+                        })
                         .when(m.membership == Membership::Invited, |d| {
                             d.child(
                                 div()

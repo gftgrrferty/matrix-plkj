@@ -206,6 +206,9 @@ pub enum Command {
     },
 
     RequestSelfVerification,
+    RequestUserVerification {
+        user_id: UserId,
+    },
     AcceptVerification {
         user_id: UserId,
         flow_id: String,
@@ -1047,6 +1050,13 @@ async fn handle_command_inner(inner: &Arc<Inner>, cmd: Command) -> anyhow::Resul
                 .await
                 .ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
             crypto::request_self_verification(inner.clone(), client).await
+        }
+        Command::RequestUserVerification { user_id } => {
+            let client = inner
+                .client()
+                .await
+                .ok_or_else(|| anyhow::anyhow!(t!("未ログイン", "Not signed in")))?;
+            crypto::request_user_verification(inner.clone(), client, &user_id).await
         }
         Command::AcceptVerification { user_id, flow_id } => {
             let client = inner
@@ -2037,9 +2047,28 @@ async fn load_room_details(inner: &Arc<Inner>, room_id: &str) -> anyhow::Result<
     let members = room
         .members(RoomMemberships::JOIN | RoomMemberships::INVITE | RoomMemberships::BAN)
         .await?;
+    let client = inner.client().await;
+    let mut verified: std::collections::HashMap<String, bool> = Default::default();
+    if let Some(client) = &client {
+        for m in &members {
+            let v = client
+                .encryption()
+                .get_user_identity(m.user_id())
+                .await
+                .ok()
+                .flatten()
+                .map(|id| id.is_verified())
+                .unwrap_or(false);
+            verified.insert(m.user_id().to_string(), v);
+        }
+    }
     let mut list: Vec<MemberInfo> = members
         .iter()
         .map(|m| MemberInfo {
+            is_verified: verified
+                .get(&m.user_id().to_string())
+                .copied()
+                .unwrap_or(false),
             user_id: m.user_id().to_string(),
             display_name: m.name().to_string(),
             avatar: m.avatar_url().map(media_ref_from_mxc),
