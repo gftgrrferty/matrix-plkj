@@ -210,6 +210,8 @@ pub struct MemberInfo {
     pub avatar: Option<MediaRef>,
     pub power_level: i64,
     pub membership: Membership,
+    /// クロス署名で認証済みか
+    pub is_verified: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -297,6 +299,8 @@ pub enum VerificationView {
     },
     Requested {
         flow_id: String,
+        /// 相手ユーザー（自分の別デバイス宛てなら None）
+        user_id: Option<UserId>,
     },
     Ready {
         flow_id: String,

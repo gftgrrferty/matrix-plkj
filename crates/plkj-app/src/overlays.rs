@@ -1662,6 +1662,25 @@ impl AppView {
                 })),
             );
         }
+        if !is_me && !member.as_ref().is_some_and(|m| m.is_verified) {
+            let u = user_id.clone();
+            f = f.child(
+                menu_item(
+                    "mem-verify",
+                    Some(Icon::ShieldCheck),
+                    t!("認証する", "Verify"),
+                    false,
+                    t,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.verification = None;
+                    this.core
+                        .send(Command::RequestUserVerification { user_id: u.clone() });
+                    this.menu = None;
+                    this.open_modal(Modal::Verification, window, cx);
+                })),
+            );
+        }
         let u = user_id.clone();
         f = f.child(
             menu_item(

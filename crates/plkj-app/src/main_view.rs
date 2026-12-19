@@ -1970,7 +1970,7 @@ fn render_body(
             emote,
             notice,
         } => {
-            let el = render_rich(view, rich, &m.id, t);
+            let el = render_rich(view, this, rich, &m.id, t);
             div()
                 .when(*notice, |d| d.text_color(t.text_muted))
                 .when(*emote, |d| {
@@ -2271,7 +2271,13 @@ fn file_card<F: Fn(&mut App) + 'static>(
 }
 
 /// リッチテキストを描画する（リンクは安全なスキームのみクリック可）
-pub fn render_rich(view: &Entity<AppView>, rich: &RichText, id: &str, t: &Theme) -> AnyElement {
+pub fn render_rich(
+    view: &Entity<AppView>,
+    this: &AppView,
+    rich: &RichText,
+    id: &str,
+    t: &Theme,
+) -> AnyElement {
     let mut col = div().min_w_0().max_w_full().flex().flex_col().gap_1();
     for (bi, block) in rich.blocks.iter().enumerate() {
         let mut text = String::new();
@@ -2324,7 +2330,43 @@ pub fn render_rich(view: &Entity<AppView>, rich: &RichText, id: &str, t: &Theme)
             }
             highlights.push((range, hs));
         }
+        // 範囲選択のハイライト
+        let sel_range = this
+            .text_selection
+            .as_ref()
+            .filter(|sel| sel.msg_id == id && sel.block == bi)
+            .map(|sel| sel.range())
+            .filter(|r| !r.is_empty());
+        if let Some(r) = &sel_range {
+            // 重なったハイライトは描画されないので、既存範囲を分割して上書きする
+            let sel_hs = gpui::HighlightStyle {
+                color: Some(t.on_accent),
+                background_color: Some(t.selection),
+                underline: Some(gpui::UnderlineStyle {
+                    thickness: px(2.),
+                    color: Some(t.selection),
+                    wavy: false,
+                }),
+                ..Default::default()
+            };
+            let mut split = Vec::new();
+            for (range, hs) in highlights.drain(..) {
+                if range.end <= r.start || range.start >= r.end {
+                    split.push((range, hs));
+                    continue;
+                }
+                if range.start < r.start {
+                    split.push((range.start..r.start, hs.clone()));
+                }
+                split.push((range.start.max(r.start)..range.end.min(r.end), sel_hs.clone()));
+                if range.end > r.end {
+                    split.push((r.end..range.end, hs));
+                }
+            }
+            highlights = split;
+        }
         let styled = StyledText::new(SharedString::from(text.clone())).with_highlights(highlights);
+        let layout = styled.layout().clone();
         let ranges: Vec<_> = links.iter().map(|(r, _)| r.clone()).collect();
         let urls: Vec<String> = links.into_iter().map(|(_, u)| u).collect();
         let v = view.clone();
@@ -2334,6 +2376,72 @@ pub fn render_rich(view: &Entity<AppView>, rich: &RichText, id: &str, t: &Theme)
                     v.update(cx, |this, cx| this.open_link(&u, window, cx));
                 }
             });
+        let interactive = {
+            let (v_down, v_move, v_up) = (view.clone(), view.clone(), view.clone());
+            let (mid_down, mid_move) = (id.to_string(), id.to_string());
+            let text_down = text.clone();
+            let (layout_down, layout_move) = (layout.clone(), layout.clone());
+            div()
+                .id(SharedString::from(format!("sel-{id}-{bi}")))
+                .cursor_text()
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    move |ev: &gpui::MouseDownEvent, _, cx| {
+                        let ix = layout_down
+                            .index_for_position(ev.position)
+                            .unwrap_or_else(|e| e);
+                        let (mid, txt) = (mid_down.clone(), text_down.clone());
+                        v_down.update(cx, |this, cx| {
+                            this.text_selection = Some(crate::app::TextSelection {
+                                msg_id: mid,
+                                block: bi,
+                                anchor: ix,
+                                head: ix,
+                                text: txt,
+                            });
+                            this.selecting_text = true;
+                            cx.notify();
+                        });
+                    },
+                )
+                .on_mouse_move(move |ev: &gpui::MouseMoveEvent, _, cx| {
+                    if ev.pressed_button != Some(gpui::MouseButton::Left) {
+                        return;
+                    }
+                    let ix = layout_move
+                        .index_for_position(ev.position)
+                        .unwrap_or_else(|e| e);
+                    let mid = mid_move.clone();
+                    v_move.update(cx, |this, cx| {
+                        if this.selecting_text {
+                            if let Some(sel) = &mut this.text_selection {
+                                if sel.msg_id == mid && sel.block == bi && sel.head != ix {
+                                    sel.head = ix;
+                                    cx.notify();
+                                }
+                            }
+                        }
+                    });
+                })
+                .on_mouse_up(
+                    gpui::MouseButton::Left,
+                    move |_: &gpui::MouseUpEvent, _, cx| {
+                        v_up.update(cx, |this, cx| {
+                            this.selecting_text = false;
+                            // クリックだけ（範囲なし）なら解除
+                            if this
+                                .text_selection
+                                .as_ref()
+                                .is_some_and(|sel| sel.range().is_empty())
+                            {
+                                this.text_selection = None;
+                            }
+                            cx.notify();
+                        });
+                    },
+                )
+                .child(interactive)
+        };
         let el = match &block.kind {
             BlockKind::Paragraph => div().child(interactive),
             BlockKind::Heading(level) => div()
