@@ -543,7 +543,15 @@ impl AppView {
                     .as_ref()
                     .and_then(|th| self.media_image(&Some(th.clone()), Some((512, 512))));
                 let (md, nm) = (media.clone(), name.clone());
-                let mut item = div().flex().flex_col().gap_1().child(
+                let mut item = div()
+                    .id(SharedString::from(format!(
+                        "file-{}",
+                        m.event_id.clone().unwrap_or_default()
+                    )))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
                     div()
                         .flex()
                         .items_center()
@@ -600,7 +608,7 @@ impl AppView {
                             .child(
                                 img(ImageSource::Render(r))
                                     .w_full()
-                                    .max_h(px(320.))
+                                    .h(px(240.))
                                     .object_fit(ObjectFit::Contain),
                             ),
                     );
@@ -652,9 +660,6 @@ impl AppView {
                         .child(icon(Icon::Download, px(14.), t.text))
                         .child(t!("ダウンロード", "Download")),
                 );
-                if thumb.is_some() && !name.is_empty() {
-                    item = item.child(div().text_sm().child(name.clone()));
-                }
                 list = list.child(item);
             }
         }
