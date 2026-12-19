@@ -2050,7 +2050,27 @@ fn render_body(
                     .get(&crate::media::key(th, Some((800, 600))))
                     .cloned()
             });
-            let (v, md, name) = (view.clone(), media.clone(), caption.clone());
+            // その場再生中ならフレームを出す。クリックで再生/一時停止、右上の拡大でモーダル
+            let inline = this
+                .inline_video
+                .as_ref()
+                .is_some_and(|(id, _, _)| *id == m.id);
+            let (frame, playing) = if inline {
+                match &this.video {
+                    Some(v) => (v.frame.clone(), v.playing),
+                    None => (None, false),
+                }
+            } else {
+                (None, false)
+            };
+            let body: AnyElement = match frame {
+                Some(r) => img(ImageSource::Render(r))
+                    .w(px(max))
+                    .h(px(max * 9. / 16.))
+                    .object_fit(ObjectFit::Contain)
+                    .into_any_element(),
+                None => media_element(state.or(Some(MediaState::Failed)), t),
+            };
             div()
                 .flex()
                 .flex_col()
@@ -2066,36 +2086,73 @@ fn render_body(
                         .bg(t.surface)
                         .cursor_pointer()
                         .on_click({
-                            let (v, md, name) = (view.clone(), media.clone(), caption.clone());
-                            move |_, window, cx| {
-                                let modal = Modal::VideoView {
-                                    media: md.clone(),
-                                    name: name.clone(),
-                                };
-                                v.update(cx, |this, cx| this.open_modal(modal, window, cx));
+                            let (v, md, name, id) = (
+                                view.clone(),
+                                media.clone(),
+                                caption.clone(),
+                                m.id.clone(),
+                            );
+                            move |_, _, cx| {
+                                v.update(cx, |this, cx| {
+                                    this.toggle_inline_video(id.clone(), md.clone(), name.clone(), cx)
+                                });
                             }
                         })
-                        .child(media_element(state.or(Some(MediaState::Failed)), t))
+                        .child(body)
+                        .when(!playing, |d| {
+                            d.child(
+                                div()
+                                    .absolute()
+                                    .inset_0()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(
+                                        div()
+                                            .size(px(56.))
+                                            .rounded_full()
+                                            .bg(gpui::black().opacity(0.45))
+                                            .flex()
+                                            .items_center()
+                                            .justify_center()
+                                            .child(icon(Icon::Play, px(28.), gpui::white())),
+                                    ),
+                            )
+                        })
                         .child(
                             div()
+                                .id(SharedString::from(format!("video-expand-{}", m.id)))
                                 .absolute()
-                                .inset_0()
+                                .top(px(6.))
+                                .right(px(6.))
+                                .size(px(32.))
+                                .rounded_full()
+                                .bg(gpui::black().opacity(0.45))
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .child(icon(Icon::Video, px(40.), gpui::white())),
+                                .cursor_pointer()
+                                .tooltip(tooltip(t!("大きく表示", "Open large")))
+                                .on_click({
+                                    let (v, md, name) =
+                                        (view.clone(), media.clone(), caption.clone());
+                                    move |_, window, cx| {
+                                        cx.stop_propagation();
+                                        let modal = Modal::VideoView {
+                                            media: md.clone(),
+                                            name: name.clone(),
+                                        };
+                                        v.update(cx, |this, cx| {
+                                            this.open_modal(modal, window, cx)
+                                        });
+                                    }
+                                })
+                                .child(icon(Icon::Maximize, px(16.), gpui::white())),
                         ),
                 )
-                .child(file_card(
-                    view,
-                    &format!("{}-v", m.id),
-                    &name.clone(),
-                    None,
-                    t,
-                    move |cx| {
-                        v.update(cx, |this, cx| this.save_media(md.clone(), name.clone(), cx))
-                    },
-                ))
+                .when(!caption.is_empty() && !looks_like_filename(caption), |d| {
+                    d.child(div().text_sm().child(caption.clone()))
+                })
                 .into_any_element()
         }
         MessageBody::Audio { caption, media } => {
@@ -2173,7 +2230,15 @@ fn render_body(
 }
 
 fn looks_like_filename(s: &str) -> bool {
-    !s.contains(' ') && s.rsplit_once('.').is_some_and(|(_, ext)| ext.len() <= 5)
+    // スペース入りのファイル名（スクリーンショット 2026-12-19 ....png 等）も含める
+    s.rsplit_once('.').is_some_and(|(_, ext)| {
+        !ext.contains(' ')
+            && matches!(
+                ext.to_ascii_lowercase().as_str(),
+                "png" | "jpg" | "jpeg" | "gif" | "webp" | "heic" | "mp4" | "mov" | "webm"
+                    | "mp3" | "wav" | "ogg" | "m4a" | "pdf" | "zip" | "txt" | "md"
+            )
+    })
 }
 
 fn fit(w: Option<u32>, h: Option<u32>, max: f32) -> (f32, f32) {

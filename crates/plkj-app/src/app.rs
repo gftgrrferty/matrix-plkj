@@ -327,6 +327,8 @@ pub struct AppView {
     pub room_details: HashMap<RoomId, RoomDetails>,
     pub media: HashMap<String, MediaState>,
     pub video: Option<crate::video::VideoPlayer>,
+    /// タイムライン上でその場再生中の動画（メッセージID, メディア, 名前）。モーダル再生とは排他。
+    pub inline_video: Option<(String, MediaRef, String)>,
     pub link_previews: HashMap<String, Option<LinkPreview>>,
     pub sync: SyncStatus,
     pub user_results: Vec<UserSearchResult>,
@@ -563,6 +565,7 @@ impl AppView {
             room_details: HashMap::new(),
             media: HashMap::new(),
             video: None,
+            inline_video: None,
             link_previews: HashMap::new(),
             sync: SyncStatus::Idle,
             user_results: Vec::new(),
@@ -1087,11 +1090,17 @@ impl AppView {
                 thumbnail,
                 bytes,
             } => {
-                // 動画ビューアを開いている場合は一時ファイルに書いて再生する
-                if thumbnail.is_none()
-                    && let Some(Modal::VideoView { media: vm, name }) = &self.modal
-                    && vm.uri == m.uri
-                {
+                // 動画ビューア/その場再生の対象なら一時ファイルに書いて再生する
+                let video_target = match &self.modal {
+                    Some(Modal::VideoView { media: vm, name }) if vm.uri == m.uri => {
+                        Some(name.clone())
+                    }
+                    _ => match &self.inline_video {
+                        Some((_, vm, name)) if vm.uri == m.uri => Some(name.clone()),
+                        _ => None,
+                    },
+                };
+                if thumbnail.is_none() && let Some(name) = &video_target {
                     let ext = name.rsplit('.').next().unwrap_or("mp4");
                     let path = std::env::temp_dir().join(format!("plkj-video-{}.{ext}", std::process::id()));
                     if std::fs::write(&path, &*bytes).is_ok() {
@@ -1270,6 +1279,8 @@ impl AppView {
     }
 
     fn on_timeline(&mut self, snap: TimelineSnapshot, cx: &mut Context<Self>) {
+        // ファイルパネル表示中は新着でスクロール位置が飛ばないよう保持する
+        let files_offset = self.info_files.then(|| self.files_scroll.offset());
         // 画像とアバターのサムネイルを取りに行く
         let show_previews = self.settings.preferences.link_previews;
         for e in snap.entries.iter() {
@@ -1322,24 +1333,40 @@ impl AppView {
                 self.timeline_list.reset(len);
                 self.timeline_room = Some(snap.room_id.clone());
             } else {
-                // 中身が変わったので全項目を測り直す（スクロール位置は下端基準で保たれる）
                 let top = self.timeline_list.logical_scroll_top();
-                let at_end = self.timeline_list.is_scrolled_to_end().unwrap_or(true);
-                let own_appended = len > self.timeline_len
+                // 高さ未測定の項目があると is_scrolled_to_end は None を返す。
+                // それを「下端」とみなすと高速スクロール中に最新へ飛ぶので false 扱い。
+                let at_end = self.timeline_list.is_scrolled_to_end().unwrap_or(false);
+                let added_front = self.count_prepended(&snap);
+                let appended = len > self.timeline_len + added_front;
+                let own_appended = appended
                     && matches!(
                         snap.entries.last(),
                         Some(TimelineEntry::Message(m)) if m.is_own
                     );
-                self.timeline_list.reset(len);
-                if own_appended || at_end {
-                    // 下端にいたら更新後も下端（最新）に留まる
-                    self.timeline_list.scroll_to_end(); 
-                } else if len >= self.timeline_len && top.item_ix > 0 {
-                    let added_front = self.count_prepended(&snap);
-                    self.timeline_list.scroll_to(gpui::ListOffset {
-                        item_ix: top.item_ix + added_front,
-                        offset_in_item: top.offset_in_item,
-                    });
+                if len >= self.timeline_len {
+                    // reset は全項目の高さを捨てて位置が飛ぶので splice で差分だけ足す
+                    if added_front > 0 {
+                        self.timeline_list.splice(0..0, added_front);
+                    }
+                    if appended {
+                        let at = self.timeline_len + added_front;
+                        self.timeline_list.splice(at..at, len - at);
+                    }
+                    if added_front == 0 && !appended {
+                        self.timeline_list.remeasure_items(0..len);
+                    }
+                } else {
+                    self.timeline_list.reset(len);
+                    if !(own_appended || at_end) && top.item_ix > 0 {
+                        self.timeline_list.scroll_to(gpui::ListOffset {
+                            item_ix: top.item_ix.min(len.saturating_sub(1)),
+                            offset_in_item: top.offset_in_item,
+                        });
+                    }
+                }
+                if own_appended || (at_end && appended) {
+                    self.timeline_list.scroll_to_end();
                 }
             }
             self.timeline_len = len;
@@ -1350,6 +1377,9 @@ impl AppView {
             }
         }
         self.timelines.insert(snap.room_id.clone(), snap);
+        if let Some(offset) = files_offset {
+            self.files_scroll.set_offset(offset);
+        }
         cx.notify();
     }
 
@@ -1652,6 +1682,10 @@ impl AppView {
             .update(cx, |i, cx| i.set_text(draft, cx));
         self.reply_to = None;
         self.editing = None;
+        // その場再生は部屋を離れたら止める
+        if self.inline_video.take().is_some() {
+            self.video = None;
+        }
         self.selected_room = Some(room_id.clone());
         self.timeline_room = None;
         self.timeline_len = 0;
@@ -1997,6 +2031,7 @@ impl AppView {
         }
         if let Modal::VideoView { media: m, .. } = &modal {
             self.video = None;
+            self.inline_video = None;
             self.core.send(Command::FetchMedia {
                 media: m.clone(),
                 thumbnail: None,
@@ -2216,6 +2251,35 @@ impl AppView {
         self.core
             .send(Command::UpdateSettings(Box::new(self.settings.clone())));
         self.inputs.keyword.update(cx, |i, cx| i.clear(cx));
+        cx.notify();
+    }
+
+    /// タイムライン上の動画をその場で再生/一時停止する。別の動画を再生したら前のは止まる。
+    pub fn toggle_inline_video(
+        &mut self,
+        item_id: String,
+        media: MediaRef,
+        name: String,
+        cx: &mut Context<Self>,
+    ) {
+        let same = self
+            .inline_video
+            .as_ref()
+            .is_some_and(|(id, _, _)| *id == item_id);
+        if same {
+            if let Some(v) = &mut self.video {
+                v.toggle();
+                cx.notify();
+            }
+            // 読み込み中（video未生成）の再クリックは何もしない
+            return;
+        }
+        self.video = None;
+        self.inline_video = Some((item_id, media.clone(), name));
+        self.core.send(Command::FetchMedia {
+            media,
+            thumbnail: None,
+        });
         cx.notify();
     }
 
