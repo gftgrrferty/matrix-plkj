@@ -226,6 +226,4 @@ UI（GPUI）と Matrix の処理は別スレッドで動き、チャネルでコ
 cargo test --workspace
 ```
 
-## ライセンス
 
-Apache-2.0
