@@ -518,6 +518,9 @@ impl AppView {
         }));
 
         let timeline_list = gpui::ListState::new(0, gpui::ListAlignment::Bottom, px(800.));
+        // 下端にいる間は新着に追従し、上へスクロールしたら止まり、
+        // 下端へ戻ると再び追従する（GPUIのTailモード）
+        timeline_list.set_follow_mode(gpui::FollowMode::Tail);
         let mut this = Self {
             core,
             call: None,
@@ -1335,8 +1338,10 @@ impl AppView {
             } else {
                 let top = self.timeline_list.logical_scroll_top();
                 // 高さ未測定の項目があると is_scrolled_to_end は None を返す。
-                // それを「下端」とみなすと高速スクロール中に最新へ飛ぶので false 扱い。
-                let at_end = self.timeline_list.is_scrolled_to_end().unwrap_or(false);
+                // それを「下端」とみなすと高速スクロール中に最新へ飛ぶので、
+                // 下端判定はTail追従状態を正とする（Noneだけでは追従しない）。
+                let at_end = self.timeline_list.is_following_tail()
+                    || self.timeline_list.is_scrolled_to_end().unwrap_or(false);
                 let added_front = self.count_prepended(&snap);
                 let appended = len > self.timeline_len + added_front;
                 let own_appended = appended
@@ -1365,7 +1370,10 @@ impl AppView {
                         });
                     }
                 }
-                if own_appended || (at_end && appended) {
+                if own_appended {
+                    // 自分の送信では下端へ戻って追従を再開する
+                    self.timeline_list.set_follow_mode(gpui::FollowMode::Tail);
+                } else if at_end && appended {
                     self.timeline_list.scroll_to_end();
                 }
             }
